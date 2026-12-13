@@ -1,0 +1,652 @@
+"""Immutable source snapshots, dated decisions and independent local reader state."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from .core import DAILY_LIMIT, RULE_VERSION, Decision, Item, parse_time, utc
+from .preferences import VERSION, Preferences
+
+BA = ZoneInfo("America/Argentina/Buenos_Aires")
+
+_SCHEMA = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS publications (
+    fingerprint TEXT PRIMARY KEY, feed TEXT NOT NULL, raw TEXT NOT NULL, received TEXT NOT NULL,
+    work TEXT
+);
+CREATE INDEX IF NOT EXISTS by_feed ON publications(feed);
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY, work TEXT NOT NULL, made TEXT NOT NULL,
+    rule TEXT NOT NULL, detail TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit ON decisions(work, id);
+CREATE TABLE IF NOT EXISTS works (
+    key TEXT PRIMARY KEY, latest INTEGER REFERENCES decisions(id),
+    status TEXT, position INTEGER, published TEXT, approved INTEGER DEFAULT 0,
+    changed INTEGER DEFAULT 0, read INTEGER DEFAULT 0, saved INTEGER DEFAULT 0,
+    vote INTEGER DEFAULT 0 CHECK(vote BETWEEN -1 AND 1)
+);
+CREATE TABLE IF NOT EXISTS slots (
+    day TEXT NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 5),
+    work TEXT NOT NULL REFERENCES works(key), PRIMARY KEY(day,slot)
+);
+CREATE INDEX IF NOT EXISTS by_work ON slots(work);
+CREATE TABLE IF NOT EXISTS health (feed TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS summaries (
+    digest TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, rule TEXT NOT NULL, result TEXT NOT NULL
+);
+PRAGMA user_version=1;
+COMMIT;
+"""
+
+
+_V2 = """
+BEGIN IMMEDIATE;
+CREATE INDEX IF NOT EXISTS by_group ON publications(work);
+CREATE TABLE IF NOT EXISTS extraction (digest TEXT PRIMARY KEY, packet TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assessments (digest TEXT PRIMARY KEY, result TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inference (
+    id INTEGER PRIMARY KEY, day TEXT NOT NULL, stage TEXT NOT NULL, work TEXT NOT NULL,
+    digest TEXT NOT NULL, started TEXT NOT NULL, state TEXT NOT NULL,
+    result TEXT, elapsed INTEGER, input INTEGER, output INTEGER, estimate INTEGER,
+    base TEXT, effect TEXT
+);
+CREATE INDEX IF NOT EXISTS memo ON inference(stage,digest,state);
+CREATE INDEX IF NOT EXISTS daily ON inference(day,stage);
+CREATE TABLE IF NOT EXISTS changes (
+    work TEXT, day TEXT, base TEXT, final TEXT, digest TEXT, PRIMARY KEY(work,day)
+);
+PRAGMA user_version=2;
+COMMIT;
+"""
+
+
+_V3 = f"""
+BEGIN IMMEDIATE;
+CREATE TABLE expanded_slots (
+    day TEXT NOT NULL, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND {DAILY_LIMIT}),
+    work TEXT NOT NULL REFERENCES works(key), PRIMARY KEY(day,slot)
+);
+INSERT INTO expanded_slots SELECT day,slot,work FROM slots;
+DROP TABLE slots;
+ALTER TABLE expanded_slots RENAME TO slots;
+CREATE INDEX by_work ON slots(work);
+PRAGMA user_version=3;
+COMMIT;
+"""
+
+
+_V4 = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS ranking (
+  day TEXT NOT NULL, slot INTEGER NOT NULL, work TEXT NOT NULL,
+  base INTEGER NOT NULL, review_delta INTEGER NOT NULL, preference REAL NOT NULL,
+  topics TEXT NOT NULL, policy TEXT NOT NULL, PRIMARY KEY(day,slot)
+);
+PRAGMA user_version=4;
+COMMIT;
+"""
+
+
+_V5 = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS clarity (
+    work TEXT NOT NULL, family TEXT NOT NULL, PRIMARY KEY(work,family)
+);
+PRAGMA user_version=5;
+COMMIT;
+"""
+
+
+def stamp(value: datetime) -> str:
+    return utc(value).isoformat(timespec="microseconds")
+
+
+def local_day(value: datetime) -> str:
+    return utc(value).astimezone(BA).date().isoformat()
+
+
+def _unpack(raw: str, uid: str) -> Item:
+    obj = json.loads(raw)
+    obj.update(published_at=parse_time(obj["published_at"]), id=uid)
+    return Item(**obj)
+
+
+@dataclass(frozen=True)
+class Card:
+    key: str
+    decision: Decision
+    read: bool
+    saved: bool
+    vote: int
+    changed: bool
+    made: datetime
+    rule: str
+    reviewed: bool = False
+
+
+class Archive:
+    def __init__(self, path: Path | str, *, personalize=True):
+        self.personalize = personalize
+        self.semantic_cache = {}
+        self.path = path
+        self.conn = sqlite3.connect(path, timeout=8, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            self.conn.executescript(_SCHEMA)
+        if version < 2:
+            self.conn.executescript(_V2)
+        if version < 3:
+            self.conn.executescript(_V3)
+        if version < 4:
+            self.conn.executescript(_V4)
+        if version < 5:
+            self.conn.executescript(_V5)
+        elif version != 5:
+            raise ValueError("El perfil requiere otra versión de RADAR")
+
+    def close(self):
+        self.conn.close()
+
+    @contextmanager
+    def transaction(self):
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
+
+    def health(self) -> dict:
+        return {k: json.loads(data) for k, data in self.conn.execute("SELECT * FROM health")}
+
+    def has_data(self, feed: str) -> bool:
+        return bool(
+            self.conn.execute("SELECT 1 FROM publications WHERE feed=? LIMIT 1", (feed,)).fetchone()
+        )
+
+    def ingest(self, items: list[Item], now: datetime, health: dict | None = None):
+        """Commit responses with their decisions. Never advance a validator alone."""
+        from .editorial import _Reading, _review, decide
+
+        with self.transaction():
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO health VALUES (?,?)",
+                [(k, json.dumps(v)) for k, v in (health or {}).items()],
+            )
+            inserted = 0
+            for item in items:
+                raw = json.dumps(vars(item), default=stamp, sort_keys=True, ensure_ascii=False)
+                uid = hashlib.sha256(raw.encode()).hexdigest()
+                inserted += self.conn.execute(
+                    "INSERT OR IGNORE INTO publications VALUES (?,?,?,?,NULL)",
+                    (uid, item.feed, raw, stamp(now)),
+                ).rowcount
+            if (
+                not inserted
+                and not self.conn.execute(
+                    """SELECT 1 FROM works w JOIN decisions d ON d.id=w.latest
+                       WHERE rule<>? OR (published>made AND published<=?) LIMIT 1""",
+                    (RULE_VERSION, stamp(now)),
+                ).fetchone()
+            ):
+                return
+            # Apply a policy upgrade to today's existing membership once.
+            day = local_day(now)
+            rerank = self.conn.execute(
+                """SELECT 1 FROM slots s JOIN works w ON w.key=s.work
+                JOIN decisions d ON w.latest=d.id WHERE s.day=? AND d.rule<>? AND d.rule NOT IN ('2.3','2.5','2.6','2.7') LIMIT 1""",
+                (day, RULE_VERSION),
+            ).fetchone()
+            archive = self.conn.execute(
+                "SELECT fingerprint, raw, work FROM publications ORDER BY rowid"
+            ).fetchall()
+            previous = {uid: key for uid, _, key in archive if key}
+
+            def assess(item):
+                digest = RULE_VERSION + ":" + item.id
+                hit = self.conn.execute(
+                    "SELECT result FROM assessments WHERE digest=?", (digest,)
+                ).fetchone()
+                if hit:
+                    data = json.loads(hit[0])
+                    return _Reading(
+                        data["status"],
+                        tuple(data["reasons"]),
+                        tuple(data["signals"]),
+                        data["passage"],
+                        data["score"],
+                    )
+                r = _review(item)
+                self.conn.execute(
+                    "INSERT INTO assessments VALUES (?,?)", (digest, json.dumps(vars(r)))
+                )
+                return r
+
+            decisions = decide(
+                [_unpack(raw, uid) for uid, raw, _ in archive], now, assess, include_week=True
+            )
+            assigned = set()
+            for rank, d in enumerate(decisions):
+                ids = sorted(i.id for i in d.members)
+                old = sorted({previous[i] for i in ids if i in previous} - assigned)
+                key = old[0] if old else d.primary.id[:12]
+                if key in assigned:
+                    key = next(uid[:12] for uid in ids if uid[:12] not in assigned)
+                assigned.add(key)
+                self.conn.execute("INSERT OR IGNORE INTO works(key) VALUES (?)", (key,))
+                for alias in old[1:]:
+                    self._merge(key, alias)
+                self.conn.executemany(
+                    "UPDATE publications SET work=? WHERE fingerprint=?",
+                    [(key, uid) for uid in ids if previous.get(uid) != key],
+                )
+                self._record(d, key, rank, ids, now)
+            if rerank:
+                ordered = self.conn.execute(
+                    """SELECT work FROM slots JOIN works ON work=key
+                    WHERE day=? ORDER BY position,slot""",
+                    (day,),
+                ).fetchall()
+                self.conn.executemany(
+                    "UPDATE slots SET work=? WHERE day=? AND slot=?",
+                    [(r[0], day, i) for i, r in enumerate(ordered, 1)],
+                )
+
+    def _merge(self, key, alias):
+        # A later publication can establish a connection between two existing groups.
+        row = self.conn.execute("SELECT * FROM works WHERE key=?", (alias,)).fetchone()
+        if row:
+            self.conn.execute(
+                """UPDATE works SET saved=max(saved,?), read=max(read,?),
+                              vote=CASE WHEN vote=0 THEN ? ELSE vote END WHERE key=?""",
+                (row["saved"], row["read"], row["vote"], key),
+            )
+            self.conn.execute("UPDATE slots SET work=? WHERE work=?", (key, alias))
+            self.conn.execute("DELETE FROM works WHERE key=?", (alias,))
+
+    def _record(self, d: Decision, key: str, rank: int, ids, now: datetime):
+        detail = json.dumps(
+            dict(
+                primary=d.primary.id,
+                members=ids,
+                reasons=d.reasons,
+                signals=d.signals,
+                passage=d.passage,
+                score=d.score,
+                status=d.status,
+            ),
+            ensure_ascii=False,
+        )
+        prev = self.conn.execute(
+            """SELECT d.* FROM decisions d JOIN works w ON d.id=w.latest
+                                    WHERE w.key=?""",
+            (key,),
+        ).fetchone()
+        if prev and prev["detail"] == detail and prev["rule"] == RULE_VERSION:
+            self.conn.execute("UPDATE works SET position=? WHERE key=?", (rank, key))
+            return
+        ref = self.conn.execute(
+            "INSERT INTO decisions(work,made,rule,detail) VALUES (?,?,?,?)",
+            (key, stamp(now), RULE_VERSION, detail),
+        ).lastrowid
+        old = json.loads(prev["detail"]) if prev else {}
+        changed = bool(old and old["primary"] != d.primary.id)
+        if changed and d.primary.feed in ("arxiv", "arxiv_apps"):
+            raw = self.conn.execute(
+                "SELECT raw FROM publications WHERE fingerprint=?", (old["primary"],)
+            ).fetchone()
+            if raw:
+                previous = _unpack(raw[0], old["primary"])
+                changed = any(
+                    getattr(previous, k) != getattr(d.primary, k)
+                    for k in ("title", "text", "version", "work_id")
+                )
+        self.conn.execute(
+            """UPDATE works SET latest=?, position=?, status=?, published=?,
+                          approved=CASE WHEN ?='withdrawn' OR ? THEN ? ELSE max(approved,?) END,
+                          changed=max(changed,?) WHERE key=?""",
+            (
+                ref,
+                rank,
+                d.status,
+                stamp(d.published_at) if d.published_at else None,
+                d.status,
+                changed,
+                d.status in {"eligible", "weekly"},
+                d.status in {"eligible", "weekly"},
+                changed,
+                key,
+            ),
+        )
+
+    def get(self, key: str) -> Card:
+        row = self.conn.execute(
+            """SELECT w.*, d.detail, d.rule, d.made FROM works w
+                                 JOIN decisions d ON d.id=w.latest WHERE w.key=?""",
+            (key,),
+        ).fetchone()
+        if not row:
+            raise ValueError("ID desconocido. Consultá radar stats.")
+        data = json.loads(row["detail"])
+        members = {
+            uid: _unpack(raw, uid)
+            for uid, raw in self.conn.execute(
+                "SELECT fingerprint,raw FROM publications WHERE work=?", (key,)
+            )
+        }
+        d = Decision(
+            members[data["primary"]],
+            tuple(members[i] for i in data["members"]),
+            data["status"],
+            tuple(data["reasons"]),
+            tuple(data["signals"]),
+            data["passage"],
+            data["score"],
+            parse_time(row["published"]),
+        )
+        # Older profiles may have flagged an identical cross-listing as a correction.
+        cross_only = (
+            {p.feed for p in members.values()} == {"arxiv", "arxiv_apps"}
+            and len({(p.title, p.text, p.version, p.work_id) for p in members.values()}) == 1
+            and d.status != "withdrawn"
+        )
+        reviewed = bool(row["approved"] and d.status == "follow")
+        return Card(
+            key,
+            d,
+            bool(row["read"]),
+            bool(row["saved"]),
+            row["vote"],
+            bool(row["changed"]) and not cross_only,
+            parse_time(row["made"]),
+            row["rule"],
+            reviewed,
+        )
+
+    def count_slots(self) -> int:
+        return self.conn.execute("SELECT count(*) FROM slots").fetchone()[0]
+
+    def listing(
+        self, mode: str, now: datetime, pin: bool = False, adjustments=None, added=None
+    ) -> list[Card]:
+        with self.transaction() if pin else nullcontext():
+            day = local_day(now)
+            if mode == "today":
+                fixed = [
+                    r[0]
+                    for r in self.conn.execute(
+                        "SELECT work FROM slots WHERE day=? ORDER BY slot", (day,)
+                    )
+                ]
+                adjustments = adjustments or {}
+                ranked = self.ranked(now, adjustments) if len(fixed) < DAILY_LIMIT else []
+                selected = ranked[: DAILY_LIMIT - len(fixed)]
+                extra = [c.key for c, _, _, _ in selected]
+                if pin:
+                    self.conn.executemany(
+                        "INSERT INTO ranking VALUES (?,?,?,?,?,?,?,?)",
+                        [
+                            (
+                                day,
+                                i,
+                                c.key,
+                                c.decision.score,
+                                delta,
+                                boost,
+                                json.dumps(labels),
+                                (VERSION if self.personalize else "desactivada") + " · lectura-4",
+                            )
+                            for i, (c, delta, boost, labels) in enumerate(selected, len(fixed) + 1)
+                        ],
+                    )
+                    for key, (_, digest, uid) in adjustments.items():
+                        c = self.get(key)
+                        if c.decision.primary.id == uid:
+                            self.conn.execute(
+                                "INSERT OR REPLACE INTO changes VALUES (?,?,?,?,?)",
+                                (
+                                    key,
+                                    day,
+                                    c.decision.status,
+                                    "seleccionado" if key in extra else "fuera de portada",
+                                    digest,
+                                ),
+                            )
+                            if key in extra and c.decision.status == "follow":
+                                self.conn.execute("UPDATE works SET approved=1 WHERE key=?", (key,))
+                    if added is not None:
+                        added.extend(extra)
+                    self.conn.executemany(
+                        "INSERT INTO slots VALUES (?,?,?)",
+                        [(day, i, k) for i, k in enumerate(extra, len(fixed) + 1)],
+                    )
+                keys = list(dict.fromkeys(fixed + extra))
+            elif mode in ("week", "follow"):
+                criteria = "approved=1" if mode == "week" else "status='follow' AND approved=0"
+                dates = (
+                    "published BETWEEN ? AND ?"
+                    if mode == "week"
+                    else "(published BETWEEN ? AND ? OR published IS NULL OR published > (SELECT made FROM decisions WHERE id=works.latest))"
+                )
+                start = stamp(now - timedelta(days=7))
+                keys = [
+                    r[0]
+                    for r in self.conn.execute(
+                        f"""
+                    SELECT key FROM works WHERE {criteria} AND {dates}
+                    ORDER BY position""",
+                        (start, stamp(now)),
+                    )
+                ]
+            elif mode == "saved":
+                keys = [
+                    r[0]
+                    for r in self.conn.execute(
+                        "SELECT key FROM works WHERE saved=1 ORDER BY published DESC, key"
+                    )
+                ]
+            else:
+                raise ValueError("Vista desconocida")
+            return [self.get(k) for k in keys]
+
+    def preferences(self):
+        if not self.personalize:
+            return Preferences([])
+        rows = self.conn.execute("""
+            SELECT w.key,w.vote,p.raw,p.fingerprint FROM works w
+            JOIN decisions d ON w.latest=d.id
+            JOIN publications p ON p.fingerprint=json_extract(d.detail,'$.primary')
+            WHERE w.vote<>0 AND w.status<>'withdrawn'""")
+        return Preferences((key, vote, _unpack(raw, uid)) for key, vote, raw, uid in rows)
+
+    def ranked(self, now, adjustments=None):
+        from .castellano import brief, publishable
+
+        prefs = self.preferences()
+        results = []
+        for c in self.candidates(now, include_follow=bool(adjustments)):
+            d = c.decision
+            delta, _, uid = (adjustments or {}).get(c.key, (0, "", ""))
+            if uid != d.primary.id:
+                delta = 0
+            if d.status != "eligible" and delta <= 0:
+                continue
+            if d.status == "eligible" and not publishable(d):
+                continue
+            boost, labels = prefs.adjust(c)
+            results.append((c, delta, boost, labels))
+        results.sort(key=lambda r: -(r[0].decision.score + r[1] + r[2]))
+        if not self.personalize or len(results) < 2:
+            return results
+        from .preferences import curate, topics
+
+        day = local_day(now)
+        fixed = []
+        familiar = set(prefs.positive) | set(prefs.negative)
+        for date, key in self.conn.execute(
+            "SELECT day,work FROM slots WHERE day BETWEEN ? AND ?",
+            (local_day(now - timedelta(days=7)), day),
+        ):
+            labels = topics(self.get(key).decision.primary)
+            familiar.update(labels)
+            if date == day:
+                fixed.append(next(iter(labels), None))
+        scores = []
+        themes = []
+        discoveries = set()
+        protected = set()
+        for i, (card, delta, boost, _) in enumerate(results):
+            d = card.decision
+            scores.append(d.score + delta + boost)
+            labels = topics(d.primary)
+            themes.append(next(iter(labels), None))
+            if card.vote < 0 or boost < 0 or d.status != "eligible":
+                protected.add(i)
+            elif labels and not card.vote and not card.read and not familiar.intersection(labels):
+                info = brief(d) or {}
+                if info.get("use") and info.get("limit"):
+                    discoveries.add(i)
+        order = curate(
+            scores, themes, DAILY_LIMIT - len(fixed), familiar, discoveries, fixed, protected
+        )
+        return [results[i] for i in order]
+
+    def candidates(self, now, include_follow=True):
+        return [
+            self.get(r[0])
+            for r in self.conn.execute(
+                """
+            SELECT key FROM works WHERE (status='eligible' OR (? AND status='follow'))
+            AND published BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM slots WHERE work=key)
+            ORDER BY position""",
+                (include_follow, stamp(now - timedelta(hours=72)), stamp(now)),
+            )
+        ]
+
+    def action(self, key, name) -> tuple[bool, int]:
+        with self.transaction():
+            before = self.get(key)
+            ops = {
+                "read": ("read", 1),
+                "save": ("saved", not before.saved),
+                "useful": ("vote", 1),
+                "irrelevant": ("vote", -1),
+            }
+            col, value = ops[name]
+            self.conn.execute(f"UPDATE works SET {col}=? WHERE key=?", (value, key))
+            return before.saved, before.vote
+
+    def restore(self, key, state):
+        self.conn.execute("UPDATE works SET saved=?,vote=? WHERE key=?", (*state, key))
+
+    def related(self, card):
+        """Two possible antecedents for manual review, never evidence of novelty."""
+        from .editorial import _words
+
+        d = card.decision
+        if not d.published_at:
+            return []
+        title = _words(d.primary.title)
+        terms = _words(d.primary.text[:1400])
+        matches = []
+        for uid, raw, key in self.conn.execute(
+            """
+            SELECT p.fingerprint,p.raw,w.key FROM works w JOIN decisions d ON d.id=w.latest
+            JOIN publications p ON p.fingerprint=json_extract(d.detail,'$.primary')
+            WHERE w.published<? AND w.key<>? AND w.status<>'withdrawn'""",
+            (stamp(d.published_at), card.key),
+        ):
+            other = _unpack(raw, uid)
+            words = _words(other.title)
+            overlap = len(title & words)
+            if overlap >= 3 and overlap >= 0.35 * max(len(title), len(words)):
+                shared = len(terms & _words(other.text[:1400]))
+                if shared >= 7:
+                    matches.append((overlap, shared, key, other.title))
+        return sorted(matches, reverse=True)[:2]
+
+    @staticmethod
+    def _family(info):
+        if not info:
+            return "original"
+        return info.get("family") or ("expanded" if info.get("short") else "excerpt")
+
+    def toggle_clarity(self, key, d):
+        from .castellano import brief
+
+        family = self._family(brief(d))
+        with self.transaction():
+            if self.conn.execute(
+                "DELETE FROM clarity WHERE work=? AND family=?", (key, family)
+            ).rowcount:
+                return False
+            self.conn.execute("INSERT INTO clarity VALUES (?,?)", (key, family))
+            return True
+
+    def prepare(self, decisions, enabled):
+        if not enabled:
+            self.semantic_cache.clear()
+            return
+        from .semantic import retrieve
+
+        pending = [d for d in decisions if d not in self.semantic_cache]
+        if pending:
+            matches = retrieve(pending)
+            self.semantic_cache.update({d: matches.get(d) for d in pending})
+
+    def reading(self, d):
+        from .castellano import brief
+
+        info = brief(d)
+        if (
+            info
+            and self.personalize
+            and self.conn.execute(
+                "SELECT 1 FROM clarity WHERE family=? LIMIT 1", (self._family(info),)
+            ).fetchone()
+        ):
+            if info.get("simple"):
+                info["summary"] = info["simple"]
+            elif info.get("short"):
+                info["title"] = info["short"]
+        if info and (key := self.semantic_cache.get(d)):
+            from .semantic import enrich
+
+            return enrich(info, key, d.primary)
+        return info
+
+    def summary(self, d, conf):
+        if conf.policy == "base" or d.status == "withdrawn":
+            return None
+        from .inference import DRAFT, identity
+
+        digest, _ = identity(d, conf, DRAFT)
+        row = self.conn.execute("SELECT result FROM summaries WHERE digest=?", (digest,)).fetchone()
+        if not row:
+            return None
+        from .castellano import brief
+        from .language import readable
+
+        result = json.loads(row[0])
+        if not readable(result):
+            return None
+        base = brief(d) or {}
+        # Preserve Pliego's index, interpretation and limits with their original sources.
+        for key in ("short", "fact", "context", "use", "limit", "measure"):
+            if base.get(key):
+                result[key] = base[key]
+        result["evidence"] = list(dict.fromkeys(result["evidence"] + base.get("evidence", [])))
+        return result if readable(result) else None

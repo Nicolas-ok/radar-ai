@@ -1,0 +1,143 @@
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from radar import demo
+from radar.archive import Archive, local_day
+from radar.core import Item, canonical_url, clean, normalize_work, parse_time
+from tests.test_editorial import POSITIVES
+
+NOW = datetime.fromisoformat("2026-07-03T02:55:00Z")
+
+
+def dataset():
+    return [
+        Item(**dict(row, published_at=parse_time(row["published_at"]))) for row in POSITIVES[:6]
+    ]
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "data.db"
+        self.db = Archive(self.path)
+        self.addCleanup(lambda: self.db.close())
+
+    def test_demo(self):
+        self.db.ingest(demo.entries(NOW), NOW)
+        self.assertEqual(len(self.db.listing("today", NOW)), 3)
+        self.assertEqual(len(self.db.listing("follow", NOW)), 1)
+
+    def test_full_cycle(self):
+        db = self.db
+        db.ingest(dataset(), NOW)
+        db.ingest(dataset(), NOW)
+        self.assertEqual(len(db.listing("week", NOW)), 6)
+        self.assertEqual(len(db.listing("today", NOW)), 6)
+        self.assertEqual(db.count_slots(), 0)
+        shown = db.listing("today", NOW, pin=True)
+        self.assertEqual(db.count_slots(), 6)
+        self.assertFalse(any(card.read for card in shown))
+        key = shown[2].key
+        db.action(key, "save")
+        self.assertFalse(db.get(key).read)
+        db.action(key, "read")
+        db.action(key, "useful")
+        undo = db.action(key, "irrelevant")
+        db.restore(key, undo)
+        db.close()
+        self.db = db = Archive(self.path)
+        self.assertEqual(
+            [c.key for c in shown], [c.key for c in db.listing("today", NOW, pin=True)]
+        )
+        self.assertTrue(db.get(key).read)
+        self.assertEqual(db.get(key).vote, 1)
+        self.assertEqual([c.key for c in db.listing("saved", NOW)], [key])
+        later = NOW + timedelta(minutes=5)
+        self.assertNotEqual(local_day(later), local_day(NOW))
+        self.assertFalse(db.listing("today", later, pin=True))
+        self.assertEqual(len(db.listing("week", later)), 6)
+        self.assertFalse(db.listing("today", later + timedelta(days=4)))
+        db.action(key, "save")
+        self.assertFalse(db.listing("saved", later))
+
+    def test_vacancies_and_expiry(self):
+        db = self.db
+        db.ingest(dataset()[2:4], NOW)
+        first = db.listing("today", NOW, pin=True)
+        db.ingest(dataset(), NOW)
+        self.assertEqual(
+            [c.key for c in db.listing("today", NOW, pin=True)][:2], [c.key for c in first]
+        )
+        later = NOW + timedelta(days=4)
+        self.assertEqual(db.listing("today", later), [])
+        self.assertEqual(len(db.listing("week", later)), 6)
+        self.assertEqual(db.listing("week", later + timedelta(days=4)), [])
+
+    def test_withdrawal(self):
+        db = self.db
+        paper = dataset()[0]
+        db.ingest([paper], NOW)
+        (card,) = db.listing("today", NOW, pin=True)
+        db.action(card.key, "save")
+        notice = replace(
+            paper,
+            id="aviso",
+            title="Aviso de la revista",
+            text="La revista retiró el artículo por un error en los datos.",
+        )
+        db.ingest([notice], NOW + timedelta(days=10))
+        (saved,) = db.listing("saved", NOW + timedelta(days=10))
+        self.assertEqual(saved.decision.status, "withdrawn")
+        self.assertEqual(saved.decision.primary.text, notice.text)
+
+    def test_recheck(self):
+        paper = dataset()[0]
+        db = self.db
+        db.ingest([replace(paper, text="", title="Una red neuronal para detectar fisuras")], NOW)
+        self.assertEqual(len(db.listing("follow", NOW)), 1)
+        db.ingest([paper], NOW)
+        self.assertEqual(len(db.listing("today", NOW)), 1)
+
+    def test_normalize(self):
+        self.assertEqual(
+            canonical_url("HTTPS://Foo.TLD:443/p?x=2&utm_source=3&x=4#start"),
+            "https://foo.tld/p?x=2&x=4",
+        )
+        self.assertEqual(
+            normalize_work("https://arxiv.org/pdf/2510.12345v2.pdf"), "arxiv:2510.12345"
+        )
+        self.assertEqual(normalize_work("https://doi.org/10.2345/A1"), "doi:10.2345/a1")
+        self.assertEqual(clean("\x1b[35m<b>Texto</b>\u202e\x07 <script>foo()</script>"), "Texto")
+
+    def test_new_arxiv_version_without_new_date(self):
+        db = self.db
+        paper = replace(dataset()[0], work_id="arxiv:2501.12345", version="v1")
+        db.ingest([paper], NOW)
+        (old,) = db.listing("today", NOW, True)
+        db.action(old.key, "save")
+        updated = replace(
+            paper,
+            text="Correction. The previous data were incomplete. We cannot confirm the earlier result.",
+            version="v2",
+            published_at=None,
+        )
+        db.ingest([updated], NOW + timedelta(hours=1))
+        (card,) = db.listing("saved", NOW)
+        self.assertTrue(card.changed)
+        self.assertEqual(card.decision.primary.text, updated.text)
+        self.assertEqual(card.decision.published_at, paper.published_at)
+        self.assertEqual(db.listing("week", NOW), [])
+        self.assertEqual(db.count_slots(), 1)
+
+    def test_pending_becomes_current(self):
+        pending = replace(dataset()[0], published_at=NOW + timedelta(minutes=1))
+        self.db.ingest([pending], NOW)
+        self.assertEqual(self.db.listing("today", NOW), [])
+        self.assertEqual(len(self.db.listing("follow", NOW)), 1)
+        when = NOW + timedelta(minutes=5)
+        self.db.ingest([], when)
+        self.assertEqual(len(self.db.listing("today", when)), 1)

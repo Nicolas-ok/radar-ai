@@ -1,0 +1,202 @@
+"""Run independent requests concurrently. A refresh never assigns places."""
+
+from __future__ import annotations
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+
+from . import feeds, indexes
+from .archive import BA, Archive, stamp
+from .core import clean, parse_time
+from .settings import Settings
+
+MONTHS = "ene feb mar abr may jun jul ago sep oct nov dic".split()
+
+
+def local_time(date: datetime) -> str:
+    local = date.astimezone(BA)
+    return f"{local.day} {MONTHS[local.month - 1]} · {local:%H:%M}"
+
+
+def due(db: Archive, conf: Settings, now: datetime) -> list[str]:
+    health = db.health()
+    return [
+        name
+        for name in conf.active
+        if name not in health or parse_time(health[name]["next"]) <= now
+    ]
+
+
+def coverage(db: Archive, conf: Settings, now: datetime) -> str:
+    health = db.health()
+    sources = [health.get(k, {}) for k in conf.active]
+    count = sum(bool(s.get("ok")) for s in sources)
+    latest = max((s["valid"] for s in sources if s.get("valid")), default=None)
+    when = local_time(parse_time(latest)) if latest else ""
+    ratio = f"{count}/{len(sources)} fuentes"
+    if not count:
+        return f"Sin actualización · {ratio}" + (f" · última válida {when}" if when else "")
+    status = ""
+    if count < len(sources) or any(s.get("warnings") for s in sources):
+        status = "Cobertura parcial · "
+    elif due(db, conf, now):
+        status = "Caché · "
+    return f"{when}    {status}{ratio}"
+
+
+def health_lines(db, conf):
+    health = db.health()
+    for key in conf.active:
+        source = feeds.SOURCES[key]
+        row = health.get(key)
+        if row is None:
+            yield f"{source.name} · pendiente de consulta"
+            continue
+        note = row.get("error") or ("304 · sin cambios" if row["unchanged"] else "200")
+        if row.get("valid"):
+            if row.get("total") == 0:
+                note += " · sin anuncios"
+            note += (
+                f" · {row['count']}/{row['total']} entradas"
+                f" · última válida {local_time(parse_time(row['valid']))}"
+            )
+        yield f"{source.name} · {note}"
+        if row.get("archive_note"):
+            yield "  " + row["archive_note"]
+        for warning in row.get("warnings", []):
+            yield f"  {warning}"
+
+
+def source_summary(db, conf, now, loading):
+    """Resumen para el lector. El comando sync conserva el detalle técnico."""
+    health = db.health()
+    lines = [
+        "Consultando fuentes…" if loading else coverage(db, conf, now),
+        "",
+        "Estado de los canales",
+    ]
+    notes = []
+    for key in conf.active:
+        row = health.get(key)
+        name = feeds.SOURCES[key].name
+        if not row:
+            state = "pendiente"
+        elif not row["ok"]:
+            state = row.get("error") or "sin respuesta"
+            if row.get("valid"):
+                notes.append(
+                    f"{name} · última copia válida del {local_time(parse_time(row['valid']))}"
+                )
+        elif not row["total"]:
+            state = "sin anuncios"
+        else:
+            state = f"{row['count']} de {row['total']} entradas"
+        lines.append(f"{name} · {state}")
+        if row and row.get("archive_note"):
+            notes.append(name + " · " + row["archive_note"])
+        if row:
+            notes.extend(f"{name} · {note}" for note in row.get("warnings", []))
+    lines.extend(
+        [
+            "",
+            "Cómo leer la cobertura",
+            "El primer recuento indica cuántos canales respondieron. Las entradas incluyen duplicados y estudios que todavía no pasaron el filtro editorial.",
+        ]
+    )
+    if notes:
+        lines.extend(["", "Detalle de la consulta", *notes])
+    return lines
+
+
+def synchronize(db: Archive, conf: Settings, now: datetime):
+    pending = due(db, conf, now)
+    previous = db.health()
+
+    jobs, updates, items = {}, {}, []
+    with (
+        ThreadPoolExecutor(max_workers=4) as pool,
+        ThreadPoolExecutor(max_workers=1) as papers,
+        ThreadPoolExecutor(max_workers=1) as bibliography,
+    ):
+        paper_started = False
+        for key in pending:
+            old = previous.get(key, {})
+            cached = bool(old.get("valid")) and db.has_data(key)
+            worker = papers if key in ("arxiv", "arxiv_apps") else pool
+            if worker is papers:
+                if paper_started:
+                    papers.submit(time.sleep, 3)
+                paper_started = True
+            if key in indexes.QUERY:
+                worker = bibliography
+            jobs[key] = worker.submit(
+                feeds.fetch, key, old.get("etag", ""), old.get("modified", ""), cached
+            )
+        for key, job in jobs.items():
+            row = previous.get(key, {}).copy()
+            row.pop("archive_note", None)
+            row.update(attempt=stamp(now), unchanged=False)
+            try:
+                batch = job.result()
+            except Exception as exc:
+                # A broken parser or socket must not discard a sibling's valid response.
+                wait = max(900, getattr(exc, "retry_after", 0))
+                error = clean(str(exc))[:140] or type(exc).__name__
+                row.update(ok=False, error=error, next=stamp(now + timedelta(seconds=wait)))
+            else:
+                interval = timedelta(hours=feeds.SOURCES[key].hours)
+                row.update(
+                    ok=True,
+                    valid=stamp(now),
+                    next=stamp(now + interval),
+                    error="",
+                    unchanged=batch.unchanged,
+                    etag=batch.etag,
+                    modified=batch.modified,
+                )
+                if not batch.unchanged:
+                    items.extend(batch.items)
+                    row.update(total=batch.total, count=len(batch.items), warnings=batch.warnings)
+            updates[key] = row
+    db.ingest(items, now, updates)
+    _recover(db, now, updates)
+
+
+def _recover(db, now, updates):
+    """Complemento acotado. Un fallo no invalida los RSS ya guardados."""
+    from .core import DAILY_LIMIT
+    from .explore import with_week
+
+    for key in ("arxiv", "arxiv_apps"):
+        row = updates.get(key)
+        if not row or not row["ok"] or (row["total"] and not db.has_data(key)):
+            continue
+        edition, _ = with_week(db, now, db.listing("today", now))
+        if len(edition) >= DAILY_LIMIT:
+            break
+        # Keep a single request in flight, including the preceding RSS poll.
+        time.sleep(3)
+        try:
+            records = feeds.recent(key, now)
+        except (feeds.FeedError, ValueError) as exc:
+            row["archive_note"] = "Archivo semanal · " + clean(str(exc))[:90]
+            row["next"] = stamp(
+                now
+                + timedelta(
+                    seconds=max(feeds.SOURCES[key].hours * 3600, getattr(exc, "retry_after", 0))
+                )
+            )
+            db.ingest([], now, {key: row})
+            break
+        known = {
+            work
+            for (work,) in db.conn.execute(
+                "SELECT json_extract(raw,'$.work_id') FROM publications WHERE json_extract(raw,'$.published_at') IS NOT NULL"
+            )
+        }
+        unseen = [item for item in records if item.work_id not in known]
+        row["archive_note"] = (
+            f"Archivo semanal · {len(unseen)} nuevos registros de {len(records)} primeras versiones recientes"
+        )
+        db.ingest(unseen, now, {key: row})

@@ -1,0 +1,516 @@
+"""Lectura pública acotada. Sólo una copia íntegra del canal reemplaza la anterior."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import http.client
+import io
+import ipaddress
+import re
+import socket
+import ssl
+import time
+import xml.etree.ElementTree as ET
+import zlib
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
+
+from .core import Item, canonical_url, clean, fold, normalize_work, parse_time, utc
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    url: str
+    hours: int
+    kind: str
+    articles: re.Pattern[str]
+
+
+SOURCES = {
+    "arxiv": Source(
+        "arXiv",
+        "https://rss.arxiv.org/rss/cs.AI+cs.LG+cs.RO",
+        12,
+        "preprint",
+        re.compile(r"https://arxiv\.org/abs/[\w./-]+"),
+    ),
+    "arxiv_apps": Source(
+        "arXiv · aplicaciones",
+        "https://rss.arxiv.org/rss/cs.CV+cs.CL+cs.SY+cs.HC+physics.app-ph+cond-mat.mtrl-sci+q-bio.QM",
+        12,
+        "preprint",
+        re.compile(r"https://arxiv\.org/abs/[\w./-]+"),
+    ),
+    "mit": Source(
+        "MIT News",
+        "https://news.mit.edu/topic/mitartificial-intelligence2-rss.xml",
+        3,
+        "news",
+        re.compile(r"https://news\.mit\.edu/\d{4}/[\w-]+/?"),
+    ),
+    "openai": Source(
+        "OpenAI",
+        "https://openai.com/news/rss.xml",
+        3,
+        "lab",
+        re.compile(r"https://openai\.com/(?:index|research|blog)/[\w/-]+"),
+    ),
+    "deepmind": Source(
+        "Google DeepMind",
+        "https://deepmind.google/blog/rss.xml",
+        3,
+        "lab",
+        re.compile(r"https://deepmind\.google/(?:discover/)?blog/[\w-]+/?"),
+    ),
+}
+
+
+PILOT = {
+    **{
+        key: Source(
+            "OpenAlex · " + label,
+            "https://api.openalex.org/works",
+            12,
+            "journal",
+            re.compile(r"https://(?:doi\.org|openalex\.org)/.+"),
+        )
+        for key, label in (
+            ("materials", "materiales"),
+            ("robotics", "robótica"),
+            ("efficiency", "eficiencia"),
+        )
+    },
+    "pubmed": Source(
+        "PubMed",
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/",
+        12,
+        "journal",
+        re.compile(r"https://pubmed\.ncbi\.nlm\.nih\.gov/\d+/"),
+    ),
+    "ieee_ai": Source(
+        "IEEE Spectrum · IA",
+        "https://spectrum.ieee.org/feeds/topic/artificial-intelligence.rss",
+        6,
+        "news",
+        re.compile(r"https://spectrum\.ieee\.org/[\w/-]+"),
+    ),
+    "ieee_robot": Source(
+        "IEEE Spectrum · robótica",
+        "https://spectrum.ieee.org/feeds/topic/robotics.rss",
+        6,
+        "news",
+        re.compile(r"https://spectrum\.ieee\.org/[\w/-]+"),
+    ),
+    "bair": Source(
+        "Berkeley AI Research",
+        "https://bair.berkeley.edu/blog/feed.xml",
+        12,
+        "lab",
+        re.compile(r"https://bair\.berkeley\.edu/blog/[\w/-]+"),
+    ),
+    "msr": Source(
+        "Microsoft Research",
+        "https://www.microsoft.com/en-us/research/feed/",
+        12,
+        "lab",
+        re.compile(r"https://www\.microsoft\.com/en-us/research/blog/[\w/-]+"),
+    ),
+}
+SOURCES.update(PILOT)
+
+
+@dataclass
+class Batch:
+    items: list[Item] = field(default_factory=list)
+    etag: str = ""
+    modified: str = ""
+    total: int = 0
+    unchanged: bool = False
+    warnings: list[str] = field(default_factory=list)
+
+
+class FeedError(Exception):
+    def __init__(self, message: str, retry_after: int = 0):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _date(value: str) -> datetime | None:
+    if value:
+        try:
+            return parse_time(value)
+        except ValueError:
+            try:
+                return utc(parsedate_to_datetime(value))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return None
+
+
+def _decode(data: bytes, encoding: str, limit: int) -> bytes:
+    if encoding == "gzip":
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+            data = stream.read(limit + 1)
+    elif encoding not in ("", "identity"):
+        raise FeedError("Codificación HTTP no admitida")
+    if len(data) > limit:
+        raise FeedError("Respuesta demasiado grande")
+    return data
+
+
+class _PublicHTTPS(http.client.HTTPSConnection):
+    """Resolver una vez y conectar al IP verificado, conservando SNI y validación TLS."""
+
+    def connect(self):
+        addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        addresses = [ipaddress.ip_address(row[4][0]) for row in addresses]
+        if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+            raise FeedError("Destino de red no autorizado")
+        for i, ip in enumerate(addresses[:2]):
+            try:
+                raw = socket.create_connection((str(ip), self.port), timeout=self.timeout)
+                break
+            except OSError:
+                if i == min(2, len(addresses)) - 1:
+                    raise
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def _request(url: str, headers: dict, deadline: float, limit: int):
+    target = urlsplit(url)
+    conn = _PublicHTTPS(
+        target.hostname,
+        timeout=min(5, deadline - time.monotonic()),
+        context=ssl.create_default_context(),
+    )
+    try:
+        conn.request(
+            "GET", target.path + ("?" + target.query if target.query else ""), headers=headers
+        )
+        response = conn.getresponse()
+        meta = {key.lower(): val for key, val in response.getheaders()}
+        data = bytearray()
+        if response.status == 200:
+            while chunk := response.read1(65536):
+                data.extend(chunk)
+                if len(data) > limit:
+                    raise FeedError("Respuesta demasiado grande")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError()
+            decoded = _decode(bytes(data), meta.get("content-encoding", ""), limit)
+        else:
+            decoded = b""
+        return response.status, meta, decoded
+    finally:
+        conn.close()
+
+
+def _retry_delay(value: str) -> int:
+    if value.isdecimal() and len(value) < 10:
+        return int(value)
+    date = _date(value)
+    return max(0, int((date - datetime.now(UTC)).total_seconds()) + 1) if date else 0
+
+
+def _get(url: str, headers: dict, deadline: float, limit: int):
+    """Únicamente se aceptan redirecciones de barra final de la ruta autorizada."""
+    # arXiv limits requests to one every three seconds. Defer a failed
+    # request to the next refresh rather than immediately retrying it.
+    tries = int(urlsplit(url).hostname in {"rss.arxiv.org", "export.arxiv.org"})
+    redirects = 0
+    headers.update({"User-Agent": "RadarLector/0.1 (local RSS reader)", "Accept-Encoding": "gzip"})
+    while time.monotonic() < deadline:
+        try:
+            status, meta, data = _request(url, headers, deadline, limit)
+        except ssl.SSLError as exc:
+            raise FeedError("Fallo de verificación TLS") from exc
+        except (OSError, http.client.HTTPException, EOFError, zlib.error, ValueError) as exc:
+            if not tries:
+                tries += 1
+                continue
+            why = "Tiempo agotado" if isinstance(exc, TimeoutError) else "Fallo de red o lectura"
+            raise FeedError(why) from exc
+        if status in {301, 302, 303, 307, 308}:
+            try:
+                target = canonical_url(urljoin(url, meta.get("location", "")))
+            except ValueError as exc:
+                raise FeedError("Redirección inválida") from exc
+            if (
+                urlsplit(url).hostname == "rss.arxiv.org"
+                or redirects >= 2
+                or target.rstrip("/") != url.rstrip("/")
+                or target == url
+            ):
+                raise FeedError("Redirección no autorizada")
+            url = target
+            redirects += 1
+            continue
+        if status in (200, 304):
+            return status, meta, data
+        delay = _retry_delay(meta.get("retry-after", ""))
+        if not tries and not delay and status in (502, 503, 504):
+            tries += 1
+            continue
+        raise FeedError(f"HTTP {status}", delay)
+    raise FeedError("Tiempo agotado")
+
+
+def _local(node: ET.Element) -> str:
+    return node.tag.rsplit("}", 1)[-1].lower()
+
+
+def _field(node: ET.Element, *names: str) -> str:
+    for name in names:
+        for child in node:
+            if _local(child) == name:
+                value = clean(" ".join(child.itertext()))
+                if value:
+                    return value
+    return ""
+
+
+def _entry(source: Source, key: str, node: ET.Element) -> tuple[Item, bool]:
+    href = next(
+        (
+            link.get("href") or link.text or ""
+            for link in node
+            if _local(link) == "link" and link.get("rel", "alternate") == "alternate"
+        ),
+        "",
+    )
+    if len(href) > 2048 or re.search(r"[\x00-\x20\x7f]", href.strip()):
+        raise ValueError("Enlace inválido")
+    url = canonical_url(urljoin(source.url, href.strip()))
+    title = _field(node, "title")
+    if not title or not url.isascii() or not source.articles.fullmatch(url.split("?")[0]):
+        raise ValueError("Entrada sin título o enlace autorizado")
+    text = _field(node, "encoded", "content", "description", "summary")
+    date = _date(_field(node, "published", "pubdate", "date"))
+    dated = date is not None
+    work_id = None
+    version = ""
+    name = source.name
+    if key in ("arxiv", "arxiv_apps"):
+        name = "arXiv"
+        work_id = normalize_work(url.split("?")[0])
+        if not work_id or not work_id.startswith("arxiv:"):
+            raise ValueError("Identidad de arXiv inválida")
+        author = _field(node, "creator", "author")
+        if author:
+            name += " · " + author[:240]
+        # El título y la descripción pueden citar otros papers. Sólo identificar la cabecera.
+        code = re.escape(work_id[6:])
+        match = re.search(
+            code + r"(v\d+)\b",
+            url + " " + _field(node, "guid", "id") + " " + text[:65],
+            re.IGNORECASE,
+        )
+        version = match[1].lower() if match else ""
+        announcement = _field(node, "announce_type").lower()
+        if not announcement and (
+            match := re.search(r"announce type:\s*([\w-]+)", text[:100], re.IGNORECASE)
+        ):
+            announcement = match[1].lower()
+        # Fecha del anuncio de una revisión o listado cruzado ≠ primer anuncio.
+        if not _field(node, "published") and (
+            (version and version != "v1") or (announcement and announcement != "new")
+        ):
+            date = None
+        text = re.sub(
+            r"^arXiv:\S+\s+(?:Announce Type:\s*\S+\s+)?Abstract:\s*", "", text, flags=re.IGNORECASE
+        )
+    digest = hashlib.sha256((key + "|" + url + "|" + version).encode()).hexdigest()[:24]
+    return Item(digest, name, source.kind, date, url, work_id, title, text, version, key), dated
+
+
+def _parse(key: str, body: bytes) -> Batch:
+    if b"\0" in body or re.search(rb"<!\s*(?:DOCTYPE|ENTITY)\b", body, re.IGNORECASE):
+        raise FeedError("XML con declaraciones no admitidas")
+    try:
+        root = ET.fromstring(body)
+    except (ET.ParseError, ValueError, LookupError) as exc:
+        raise FeedError("XML ilegible") from exc
+    if _local(root) == "rss":
+        entries = [n for c in root if _local(c) == "channel" for n in c if _local(n) == "item"]
+        if not entries and key in ("arxiv", "arxiv_apps"):
+            channels = [c for c in root if _local(c) == "channel"]
+            if len(channels) == 1:
+                channel = channels[0]
+                link = _field(channel, "link").replace("http://", "https://", 1)
+                if link == SOURCES[key].url and _date(_field(channel, "pubdate")):
+                    return Batch()
+    elif _local(root) == "feed":
+        entries = [n for n in root if _local(n) == "entry"]
+    else:
+        raise FeedError("La respuesta no es un canal RSS o Atom")
+    batch = Batch(total=len(entries))
+    dated = 0
+    seen = set()
+    for node in entries[:3000]:
+        try:
+            item, has_date = _entry(SOURCES[key], key, node)
+        except ValueError:
+            continue
+        if item.id not in seen:
+            seen.add(item.id)
+            batch.items.append(item)
+            dated += has_date
+    if not batch.items or not dated:
+        raise FeedError("Canal sin entradas fechadas con título y enlace válido")
+    if len(batch.items) < batch.total:
+        batch.warnings.append(f"{batch.total - len(batch.items)} entradas omitidas o duplicadas")
+    if len(batch.items) > dated:
+        batch.warnings.append(f"{len(batch.items) - dated} sin fecha válida")
+    return batch
+
+
+class _Article(HTMLParser):
+    """Extraer párrafos de contenido editorial, ignorando navegación y scripts."""
+
+    def __init__(self):
+        super().__init__()
+        self.paragraphs = []
+        self.section = self.exclude = 0
+        self.current = None
+        self.published = None
+
+    _exclude = (
+        "header",
+        "footer",
+        "nav",
+        "aside",
+        "script",
+        "noscript",
+        "style",
+        "template",
+        "form",
+    )
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "meta":
+            properties = dict(attrs)
+            if properties.get("property") == "article:published_time":
+                self.published = _date(properties.get("content", ""))
+        if tag in {"main", "article"}:
+            self.section += 1
+        if tag in self._exclude:
+            self.exclude += 1
+        if tag == "p" and self.section and not self.exclude:
+            self.current = []
+
+    def handle_endtag(self, tag):
+        if tag in {"main", "article"}:
+            self.section = max(0, self.section - 1)
+        if tag in self._exclude:
+            self.exclude = max(0, self.exclude - 1)
+        if tag == "p" and self.current is not None:
+            self.paragraphs.append(clean("".join(self.current)))
+            self.current = None
+
+    def handle_data(self, data):
+        if self.current is not None and not self.exclude:
+            self.current.append(data)
+
+
+_TOPIC = re.compile(
+    r"\b(?:research|reasoning|learning|evalua\w*|experiments?|neural|ai|agent\w*|"
+    r"robot\w*|science|discovery|detect\w*|model\w*|benchmark\w*|inference|math\w*)\b"
+)
+
+
+def _enrich(batch: Batch, deadline: float):
+    # Algunas páginas oficiales sólo entregan el copete en el canal.
+    now = datetime.now(UTC)
+    candidates = [
+        i
+        for i, item in enumerate(batch.items)
+        if item.kind == "lab"
+        and item.published_at
+        and timedelta(0) <= now - item.published_at <= timedelta(hours=72)
+        and len(item.text) < 600
+        and _TOPIC.search(fold(item.title + " " + item.text))
+    ]
+    # Prefer an evaluated scientific result over generic announcements.
+    priority = re.compile(
+        r"\b(?:experiment\w*|test\w*|scien\w*|molecul\w*|robot\w*|evaluat\w*|trial\w*|benchmark\w*|physic\w*)\b"
+    )
+    candidates.sort(key=lambda i: -len(priority.findall(fold(batch.items[i].text))))
+    tried = 0
+    for index in candidates[:2]:
+        if time.monotonic() >= deadline:
+            break
+        item = batch.items[index]
+        tried += 1
+        try:
+            status, _, raw = _get(item.url, {}, deadline, 2_500_000)
+            parser = _Article()
+            parser.feed(raw.decode("utf-8"))
+            parser.close()
+            if parser.published and parser.published < item.published_at:
+                item = batch.items[index] = replace(item, published_at=parser.published)
+            text = " ".join(p for p in parser.paragraphs if len(p) >= 40)
+            if status != 200 or len(text) < max(90, len(item.text)):
+                raise FeedError("sin texto suficiente")
+            if len(text) > 18_000:
+                batch.warnings.append("Original limitado a 18 000 caracteres")
+            batch.items[index] = replace(item, text=text[:18_000])
+        except (FeedError, ValueError, AssertionError) as exc:
+            batch.warnings.append(f"Original {item.id[:8]} · {clean(str(exc))[:70]}")
+            if isinstance(exc, FeedError) and (exc.retry_after or str(exc) == "HTTP 429"):
+                break
+    if len(candidates) > tried:
+        batch.warnings.append(f"{tried}/{len(candidates)} originales consultados")
+
+
+def fetch(key: str, etag: str = "", modified: str = "", cached: bool = False) -> Batch:
+    if SOURCES[key].kind == "journal":
+        from . import indexes
+
+        return indexes.fetch(key, time.monotonic() + 15)
+    headers = {}
+    if cached and etag:
+        headers["If-None-Match"] = etag
+    if cached and modified:
+        headers["If-Modified-Since"] = modified
+    conditional = bool(headers)
+    deadline = time.monotonic() + 15
+    status, meta, data = _get(SOURCES[key].url, headers, deadline, 8_000_000)
+    if status == 304:
+        if not conditional:
+            raise FeedError("HTTP 304 sin copia local válida o validador")
+        return Batch(
+            etag=meta.get("etag", etag),
+            modified=meta.get("last-modified", modified),
+            unchanged=True,
+        )
+    batch = _parse(key, data)
+    batch.etag = meta.get("etag", "")
+    batch.modified = meta.get("last-modified", "")
+    _enrich(batch, deadline)
+    return batch
+
+
+def recent(key: str, now: datetime) -> list[Item]:
+    """Una página de la misma selección temática. Nunca redatar revisiones."""
+    if key not in ("arxiv", "arxiv_apps"):
+        raise ValueError("Canal sin archivo Atom")
+    categories = SOURCES[key].url.rsplit("/", 1)[1].split("+")
+    query = "+OR+".join("cat:" + category for category in categories)
+    url = f"https://export.arxiv.org/api/query?search_query={query}&sortBy=submittedDate&sortOrder=descending&max_results=500"
+    status, _, data = _get(url, {}, time.monotonic() + 30, 8_000_000)
+    if status != 200:
+        raise FeedError("Archivo sin respuesta completa")
+    batch = _parse(key, data)
+    return [
+        item
+        for item in batch.items
+        if item.version == "v1"
+        and item.published_at
+        and now - timedelta(days=7) <= item.published_at <= now
+        and item.text
+    ]

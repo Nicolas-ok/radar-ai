@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840" role="img" aria-label="Arquitectura de RADAR">
+<defs><marker id="a" orient="auto-start-reverse" markerWidth="7" markerHeight="7" refX="6" refY="3"><path d="M0 0L6 3L0 6Z" fill="#41756f"/></marker></defs><rect width="1200" height="840" fill="#f5f6f2"/><g font-family="Helvetica,Arial,sans-serif"><text x="36" y="54" font-size="36" fill="#133343" font-weight="700">RADAR   /   Arquitectura local</text>
+<text x="974" y="51" font-size="15" fill="#41756f" font-weight="700">13 DIC 2026    •    macOS</text>
+<rect x="36" y="84" width="1128" height="65" rx="12" fill="#143545" stroke="#d5dfde"/>
+<text x="56" y="124" font-size="21" fill="white" font-weight="700">Terminal   →   radar.cli</text>
+<text x="335" y="123" font-size="17" fill="white" font-weight="400">Python 3.11+     ·     Selecciona comando, perfil y modo de lectura</text>
+<rect x="36" y="184" width="255" height="153" rx="12" fill="#e8edef" stroke="#d5dfde"/>
+<text x="53" y="216" font-size="20" fill="#133343" font-weight="700">01   Fuentes externas</text>
+<text x="53" y="242" font-size="15" fill="#14675e" font-weight="600">HTTPS   /   RSS y Atom</text>
+<text x="53" y="274" font-size="16" fill="#354f59" font-weight="400">arXiv y MIT News</text>
+<text x="53" y="297" font-size="16" fill="#354f59" font-weight="400">OpenAI y DeepMind</text>
+<text x="53" y="320" font-size="16" fill="#354f59" font-weight="400">Originales seleccionados</text>
+<rect x="327" y="184" width="255" height="153" rx="12" fill="#fff" stroke="#d5dfde"/>
+<text x="344" y="216" font-size="20" fill="#133343" font-weight="700">02   Sincronización</text>
+<text x="344" y="242" font-size="15" fill="#14675e" font-weight="600">sync  ·  feeds</text>
+<text x="344" y="274" font-size="16" fill="#354f59" font-weight="400">Consulta canales vencidos.</text>
+<text x="344" y="297" font-size="16" fill="#354f59" font-weight="400">Valida, descarga y registra</text>
+<text x="344" y="320" font-size="16" fill="#354f59" font-weight="400">el estado de cada fuente.</text>
+<rect x="618" y="184" width="255" height="153" rx="12" fill="#fff" stroke="#d5dfde"/>
+<text x="635" y="216" font-size="20" fill="#133343" font-weight="700">03   Motor editorial</text>
+<text x="635" y="242" font-size="15" fill="#14675e" font-weight="600">core  ·  editorial</text>
+<text x="635" y="274" font-size="16" fill="#354f59" font-weight="400">Normaliza y agrupa ecos.</text>
+<text x="635" y="297" font-size="16" fill="#354f59" font-weight="400">Filtra, puntúa y conserva</text>
+<text x="635" y="320" font-size="16" fill="#354f59" font-weight="400">el motivo de cada decisión.</text>
+<rect x="909" y="184" width="255" height="153" rx="12" fill="#fff" stroke="#d5dfde"/>
+<text x="926" y="216" font-size="20" fill="#133343" font-weight="700">04   Edición</text>
+<text x="926" y="242" font-size="15" fill="#14675e" font-weight="600">archive  ·  preferences</text>
+<text x="926" y="274" font-size="16" fill="#354f59" font-weight="400">Ordena por mérito y afinidad.</text>
+<text x="926" y="297" font-size="16" fill="#354f59" font-weight="400">Fija hasta 10 lugares en Hoy.</text>
+<text x="926" y="320" font-size="16" fill="#354f59" font-weight="400">La semana cubre huecos.</text>
+<path d="M291 261h35" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M582 261h35" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M873 261h35" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M454 149v34" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M1036 337v48" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<rect x="327" y="386" width="546" height="151" rx="12" fill="#d9eee7" stroke="#d5dfde"/>
+<text x="344" y="418" font-size="20" fill="#133343" font-weight="700">Perfil local   /   RADAR_HOME</text>
+<text x="344" y="444" font-size="15" fill="#14675e" font-weight="600">archive  ·  radar.sqlite3  ·  WAL  ·  esquema v5</text>
+<text x="344" y="476" font-size="16" fill="#354f59" font-weight="400">Publicaciones, decisiones versionadas y lugares asignados.</text>
+<text x="344" y="499" font-size="16" fill="#354f59" font-weight="400">Lecturas, votos, guardados, cachés y auditoría de inferencia.</text>
+<text x="344" y="522" font-size="16" fill="#354f59" font-weight="400">config.toml y lector.json guardan la configuración.</text>
+<path d="M454 337v48" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M745 338v47" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)" marker-start="url(#a)" />
+<rect x="909" y="386" width="255" height="151" rx="12" fill="#fff" stroke="#d5dfde"/>
+<text x="926" y="418" font-size="20" fill="#133343" font-weight="700">05   Lectura</text>
+<text x="926" y="444" font-size="15" fill="#14675e" font-weight="600">reader  ·  edition  ·  terminal</text>
+<text x="926" y="476" font-size="16" fill="#354f59" font-weight="400">Pliego interactivo o texto.</text>
+<text x="926" y="499" font-size="16" fill="#354f59" font-weight="400">Las fichas muestran fuentes</text>
+<text x="926" y="522" font-size="16" fill="#354f59" font-weight="400">y evidencia.</text>
+<path d="M874 458h34" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)" marker-start="url(#a)" />
+<rect x="36" y="386" width="255" height="151" rx="12" fill="#e8edef" stroke="#d5dfde"/>
+<text x="53" y="418" font-size="20" fill="#133343" font-weight="700">Sin conexión</text>
+<text x="53" y="444" font-size="15" fill="#14675e" font-weight="600">radar --offline</text>
+<text x="53" y="476" font-size="16" fill="#354f59" font-weight="400">Lee el archivo del perfil.</text>
+<text x="53" y="499" font-size="16" fill="#354f59" font-weight="400">Omite descargas y nuevas</text>
+<text x="53" y="522" font-size="16" fill="#354f59" font-weight="400">inferencias.</text>
+<path d="M327 458H292" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<path d="M600 537v36H1182V310h-17" stroke="#41756f" stroke-width="2" fill="none" marker-end="url(#a)"  />
+<text x="626" y="564" font-size="15" fill="#14675e" font-weight="600">Los votos ajustan la afinidad para futuras vacantes.</text>
+<text x="36" y="611" font-size="15" fill="#875328" font-weight="700">INFERENCIA LOCAL OPCIONAL</text>
+<text x="788" y="611" font-size="15" fill="#41756f" font-weight="700">OTRAS RUTAS DE LA CLI</text>
+<rect x="36" y="627" width="358" height="171" rx="12" fill="#fff2df" stroke="#d5dfde"/>
+<text x="53" y="659" font-size="20" fill="#133343" font-weight="700">Ollama   /   127.0.0.1</text>
+<text x="53" y="685" font-size="15" fill="#14675e" font-weight="600">inference  ·  language  ·  local_server</text>
+<text x="53" y="717" font-size="16" fill="#354f59" font-weight="400">Según el modo, revisa antes de ordenar</text>
+<text x="53" y="740" font-size="16" fill="#354f59" font-weight="400">o redacta fichas. Con --ollama, redacta</text>
+<text x="53" y="763" font-size="16" fill="#354f59" font-weight="400">a pedido. Si falla, queda la versión base.</text>
+<rect x="412" y="627" width="358" height="171" rx="12" fill="#fff2df" stroke="#d5dfde"/>
+<text x="429" y="659" font-size="20" fill="#133343" font-weight="700">MiniLM   /   ONNX</text>
+<text x="429" y="685" font-size="15" fill="#14675e" font-weight="600">semantic  ·  _minilm</text>
+<text x="429" y="717" font-size="16" fill="#354f59" font-weight="400">Sugiere un tema al leer una ficha si las</text>
+<text x="429" y="740" font-size="16" fill="#354f59" font-weight="400">reglas no resolvieron la tarea. Mantiene</text>
+<text x="429" y="763" font-size="16" fill="#354f59" font-weight="400">intactos el orden y los votos.</text>
+<rect x="788" y="627" width="376" height="171" rx="12" fill="#fff" stroke="#d5dfde"/>
+<text x="805" y="659" font-size="20" fill="#133343" font-weight="700">Pruebas y exploración</text>
+<text x="805" y="685" font-size="15" fill="#14675e" font-weight="600">demo  ·  evaluate  ·  pilot</text>
+<text x="805" y="717" font-size="16" fill="#354f59" font-weight="400">Demo usa el motor con SQLite en memoria.</text>
+<text x="805" y="740" font-size="16" fill="#354f59" font-weight="400">Evaluate aplica las reglas sin abrir el perfil.</text>
+<text x="805" y="763" font-size="16" fill="#354f59" font-weight="400">Pilot guarda su muestra en un perfil aparte.</text>
+<text x="36" y="825" font-size="15" fill="#354f59" font-weight="400">Las flechas muestran el flujo de datos y control. El modo base funciona sin modelos. El perfil predeterminado es ~/.radar.</text>
+</g></svg>

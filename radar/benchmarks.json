@@ -1,0 +1,21 @@
+[
+ ["calibracion","2026-03-09T12:00:00Z",[
+ ["positive","lab","Sorting fruit","We tested neural quality inspection on 800 peaches. Versus the standard scanner, missed defects fell from 18% to 4% at matched throughput. We provide the protocol."],
+ ["critical","preprint","Límite de memoria","Demostramos un teorema de imposibilidad para redes neuronales de memoria acotada. La demostración usa una reducción a un problema de comunicación."],
+ ["negative","lab","Nueva IA","Este algoritmo de IA revolucionará la industria. Contratá hoy el curso."],
+ ["negative","preprint","Automatic forecasting","We plan to evaluate neural weather forecasting next season. It could improve scores by 80%."],
+ ["positive","journal","Reliable labeling","In a blinded evaluation of 160 samples, a neural classifier attained an error rate of 4% versus 18% for manual classification at matched recall. We publish the protocol."]]],
+ ["prueba","2026-04-15T22:30:00Z",[
+ ["critical","lab","Alerta de granizo","En una prueba de campo con 180 tormentas, un modelo de aprendizaje automático aumentó el tiempo de alerta de 4 a 13 minutos frente al pronóstico habitual sin perder precisión. Publicamos datos y protocolo."],
+ ["positive","journal","Ablation of language model memory","We independently replicated a reasoning study of language models. After controlling for leakage, the reported advantage over the previous algorithm disappeared. We release the protocol."],
+ ["positive","lab","On-device translation","A neural translator was tested on 60 phones. Compared with the deployed system, energy consumption dropped from 15 to 6 joules at matched accuracy. Tests excluded noisy rooms."],
+ ["positive","preprint","Robot navigation","We evaluated a neural robot controller in 1800 physical trials. Falls decreased from 15% to 2% compared with the previous controller at matched speed. We provide videos."],
+ ["positive","preprint","Maps of drought","Evaluamos una red neuronal para predecir sequías en 14 regiones. El error de predicción pasó de 35 a 16 puntos frente al método anterior. No se evaluaron zonas montañosas."],
+ ["positive","journal","Lattice structures","Our machine learning system was tested on 720 materials. The prediction error was 7% versus 22% for the classical method under identical conditions. We release measurements."],
+ ["positive","lab","Road maintenance","We tested neural detection on 32 bridges. Missed failures fell from 23% to 6% versus the previous drone inspection at matched coverage."],
+ ["negative","lab","Invest in machine learning","A tenfold increase in our revenues followed our investment in AI. Book a demo and join our financing round."],
+ ["negative","news","El gran descubrimiento","Un laboratorio afirma que un modelo de IA permite recuperar bosques con mayor rapidez. Se espera un informe técnico."],
+ ["negative","journal","Aprendizaje y memoria","El estudio sobre inteligencia artificial no se realizó. En un estudio sin relación, el tiempo de viaje bajó de 18 a 4 horas en una prueba frente al tren anterior."],
+ ["negative","lab","Evaluating chess agents","We evaluated AI agents on 600 boards. Accuracy increased from 95% to 95.1% versus the previous system."],
+ ["negative","community","A new theorem","We prove a theorem about the convergence of deep learning. The proof uses a reduction and a construction."]]]
+]

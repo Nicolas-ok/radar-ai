@@ -141,7 +141,7 @@ class Edition(unittest.TestCase):
     def test_full_spread(self):
         self.db.ingest(eleven(), NOW)
         ui = self.session()
-        self.assertIn("10  ", ui.frame(80, 24))
+        self.assertIn("10  ", re.sub(r"\033\[[0-9;]+m", "", ui.frame(80, 24)))
         ui.handle("0")
         self.assertTrue(self.db.get(ui.cards[9].key).read)
         ui.handle("b")
@@ -191,7 +191,8 @@ class Edition(unittest.TestCase):
 
         initial = index_rows()
         self.assertEqual(len(initial), 10)
-        self.assertIn("En el estudio", ui.frame(80, 24))
+        self.assertIn("Tema", ui.frame(80, 24))
+        self.assertIn("Prueba", ui.frame(80, 24))
         for _ in range(9):
             ui.handle("j")
             self.assertEqual(initial, index_rows())
@@ -282,7 +283,8 @@ class ContextPreview(unittest.TestCase):
             def frame(context):
                 return cover(group, [info], "today", 0, 1, "", 90, 25, False, "", "", context)
 
-            self.assertIn("Importancia.", frame(True))
+            self.assertNotIn("Importancia.", frame(True))
+            self.assertNotIn("Aplicación.", frame(True))
             self.assertNotIn("Importancia.", frame(False))
             self.assertIn("Límite.", frame(False))
 
@@ -314,7 +316,9 @@ class ContextPreview(unittest.TestCase):
                 )
                 self.assertEqual(len(screen.splitlines()), 41)
                 self.assertIn("02  +", screen)
-                for label in ("Por qué importa", "Posible uso", "Límite", "De la semana"):
+                for label in ("Por qué importa", "Posible uso"):
+                    self.assertNotIn(label, screen)
+                for label in ("Hallazgo", "Fuente", "Límite", "De la semana · 9"):
                     self.assertIn(label, screen)
 
     def test_reading_anchor(self):
@@ -333,7 +337,8 @@ class ContextPreview(unittest.TestCase):
                         cards, briefs, "today", focus, 10, "", width, rows, False, "", "", True
                     )
                     self.assertIn(f"{focus + 1:02} / 10", screen)
-                    self.assertIn(briefs[focus]["title"], screen)
+                    self.assertEqual(screen.count(briefs[focus]["title"]), 1)
+                    self.assertIn(cards[focus].decision.primary.title[:14], screen)
                     self.assertNotIn("\x1b", screen)
                     self.assertIn("q salir", screen)
                     self.assertLessEqual(max(map(len, screen.splitlines())), width)

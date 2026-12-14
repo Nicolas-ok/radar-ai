@@ -1,6 +1,7 @@
 import io
 import os
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -71,6 +72,7 @@ class CLI(unittest.TestCase):
             stdout=slave,
             stderr=slave,
         )
+        self.addCleanup(proc.wait, 3)
         self.addCleanup(lambda: proc.kill() if proc.poll() is None else None)
 
         def screen():
@@ -78,7 +80,7 @@ class CLI(unittest.TestCase):
             self.assertTrue(select.select([master], [], [], 5)[0])
             while select.select([master], [], [], 0.04)[0]:
                 data += os.read(master, 16384)
-            return data.decode().split("\x1b[2J")[-1]
+            return re.sub(r"\x1b\[[0-9;]*m", "", data.decode().split("\x1b[2J")[-1])
 
         start = screen()
         self.assertIn("DEMO", start)

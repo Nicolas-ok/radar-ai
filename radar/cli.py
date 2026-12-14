@@ -11,6 +11,7 @@ import sys
 from contextlib import closing
 from datetime import UTC, datetime
 
+from . import __version__
 from .core import RULE_VERSION, clean
 
 HELP = """RADAR · Hallazgos de inteligencia artificial
@@ -24,6 +25,7 @@ HELP = """RADAR · Hallazgos de inteligencia artificial
   radar saved       Ver guardados y avisos de retiro
   radar follow      Revisar los casos en seguimiento
   radar stats       Ver cobertura, descartes y votos
+  radar --version   Ver versión del lector y de las reglas
   radar why ID      Inspeccionar una decisión
   radar demo        Probar con datos ficticios en memoria
   radar compare     Comparar modos en perfiles sintéticos aislados
@@ -109,7 +111,12 @@ def _run(args):
             print(*sync.health_lines(db, conf), sep="\n")
             if note:
                 print(note)
-            return 0 if any(db.health().get(k, {}).get("ok") for k in conf.active) else 1
+            current = db.health()
+            return (
+                0
+                if "_sync" not in current and any(current.get(k, {}).get("ok") for k in conf.active)
+                else 1
+            )
         from . import reader
         from .archive import stamp
 
@@ -152,6 +159,9 @@ def _run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="radar", add_help=False)
+    parser.add_argument(
+        "--version", action="version", version=f"RADAR {__version__} · reglas {RULE_VERSION}"
+    )
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--ollama", action="store_true")
     parser.add_argument("--offline", action="store_true")
@@ -177,6 +187,6 @@ def main():
         return 130
     except BrokenPipeError:
         return 0
-    except (ValueError, OSError, sqlite3.Error, RecursionError) as error:
+    except (ValueError, OSError, sqlite3.Error, RuntimeError) as error:
         print("RADAR · " + clean(str(error)), file=sys.stderr)
         return 2

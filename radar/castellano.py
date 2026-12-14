@@ -178,7 +178,11 @@ def _outcome(sentence):
             )
         else:
             retention = "Se conservó el"
-        return f"{cost} bajó un {_es(saving)}%", f"{retention} {_es(retained)}% de {metric}."
+        verb = "sería" if "estimated" in s or "calculated" in s or "projected" in s else "fue"
+        return (
+            f"{cost} {verb} un {_es(saving)}% menor",
+            f"{retention} {_es(retained)}% de {metric}.",
+        )
     if m := _GROUP.search(s):
         n, total, group, action = m.groups()
         condition = "En la prueba"
@@ -342,7 +346,7 @@ def _application(d):
             card = story(
                 "Cómo detectar videos hechos con IA",
                 fact,
-                "Una pista para distinguir videos reales de los creados por IA",
+                "El detector distinguió videos reales de los generados por IA",
                 result,
                 "A simple vista, un video inventado puede parecer auténtico. Comparar cómo se mueve cada parte de la imagen ofrece otra pista.",
                 "Un periodista podría usar esa pista para decidir qué videos verificar.",
@@ -381,7 +385,7 @@ def _application(d):
             card = story(
                 "Resolver rompecabezas nuevos",
                 f"{v[1]}% → {v[0]}% de aciertos",
-                "Cómo aprendió una IA a resolver rompecabezas nuevos",
+                "La IA resolvió más rompecabezas nuevos",
                 (
                     f"Al aprender a anticipar jugadas, la IA resolvió el {v[0]}% de los retos nuevos. Si solo practicaba qué mover, resolvía el {v[1]}%."
                     if planning
@@ -527,12 +531,14 @@ def _application(d):
                 + r"%\)"
             )
         ):
-            if float(v[0].replace(",", ".")) >= float(v[1].replace(",", ".")):
+            if float(v[0].replace(",", ".")) >= float(v[1].replace(",", ".")) or float(
+                v[2].replace(",", ".")
+            ) <= float(v[3].replace(",", ".")):
                 continue
             return story(
                 "Predecir cómo sigue un texto",
                 "Dos modelos comparados",
-                "Cómo predijo la próxima parte de un texto una IA más chica",
+                "La IA más chica acertó más veces al completar textos",
                 f"Al intentar completar un texto, la IA más chica acertó el {v[2]}% de las veces. La más grande acertó el {v[3]}%.",
                 "Un sistema más chico puede necesitar menos espacio para guardar lo que aprendió.",
                 "Podría servir para sugerir palabras en un celular con poca memoria.",
@@ -582,6 +588,10 @@ def _separate_maxima(d):
         return pending
     values = [v.replace(".", ",") for v in values]
     numbers = ", ".join(values[:-1]) + " y " + values[-1]
+    highest = max(values, key=lambda v: float(v[:-1].replace(",", ".")))
+    best = float(highest[:-1].replace(",", "."))
+    rounded = round(best)
+    peak = f"cerca de un {rounded}%" if best != rounded and 0 < rounded < 100 else f"un {highest}"
     metric = (
         "tiempo de ejecución" if match[1].lower() == "execution time" else "tiempo de respuesta"
     )
@@ -599,14 +609,15 @@ def _separate_maxima(d):
         if local and metric == "tiempo de respuesta"
         else f"Menor {metric}",
         fact=f"{len(refs)} métodos de referencia",
-        summary=f"El equipo comparó el sistema con {len(refs)} alternativas. La reducción máxima del tiempo en cada comparación fue del {numbers}.",
+        summary=f"La reducción máxima del {metric} en cada comparación fue del {numbers}.",
+        reading=f"El {metric} se redujo {peak} en el mejor caso. Se probaron {len(refs)} métodos de referencia.",
         context="Cuando la IA funciona en el propio dispositivo, tiene que responder con la memoria que hay disponible."
         if local
         else "La ventaja cambia según el método que se use como referencia.",
         use="Podría reducir el tiempo que tarda un asistente en contestar una pregunta."
         if local and metric == "tiempo de respuesta"
         else "Podría orientar la elección de un método cuando importa reducir la espera.",
-        limit="Cada cifra corresponde al mejor resultado frente a un método distinto. El estudio no garantiza ese ahorro en cada uso.",
+        limit="El ahorro varió según el método de referencia. El máximo no indica cuánto se ahorra en un uso habitual.",
         measure=" · ".join(f"{r} → hasta {v}" for r, v in zip(refs, values, strict=True)),
         evidence=[d.primary.title, line],
         extractive=True,
@@ -676,7 +687,7 @@ def _legacy(d):
         return None
     p = d.primary
     if d.score and (application := _application(d)):
-        return application
+        return dict(application, specific=True)
     title = "Evaluación de un método de IA"
     source = p.title
     for text in (p.title, p.text):
@@ -735,17 +746,26 @@ def _legacy(d):
         "primera demostración evaluada",
     ):
         card["uncertain"] = True
+    original = card.copy()
+    result = _domain_context(d, sentence, card)
+    if result != original:
+        result["specific"] = True
+    return result
+
+
+def _domain_context(d, sentence, card):
+    p = d.primary
     if (
         d.score
-        and "tasa de éxito" in result
+        and "tasa de éxito" in card["summary"]
         and "cut-in-and-brake" in sentence
         and "driving policy" in p.text
     ):
         card.update(
-            title="Conducción autónoma · una IA ajustó la reacción ante una frenada",
+            title="La IA reaccionó mejor ante una frenada en las pruebas",
             summary="En recorridos de prueba con un auto que se cruza y frena, "
-            + result[0].lower()
-            + result[1:],
+            + card["summary"][0].lower()
+            + card["summary"][1:],
             context="Un auto que se cruza y frena obliga a reaccionar en muy poco tiempo.",
             use="Podría servir para ensayar cómo reacciona un auto ante una frenada.",
             limit="La prueba no demuestra que sea seguro en la calle.",
@@ -776,7 +796,7 @@ def _explain(p, sentence, card):
         return match or re.search(pattern, p.title, re.I)
 
     def story(title, summary, context):
-        if len(title) > 73 or len(textwrap.wrap(summary, 75)) > 2:
+        if len(title) > 73 or len(textwrap.wrap(summary, 75)) > 3:
             return card
         return {
             **card,
@@ -819,7 +839,7 @@ def _explain(p, sentence, card):
             limit="Todavía hay que probar los materiales reales.",
         )
         return story(
-            "Una IA buscó nuevos materiales probando cambios en cristales",
+            "Una IA encontró más cristales prometedores en simulación",
             "En simulaciones, " + card["summary"][0].lower() + card["summary"][1:],
             "Cada acierto es un material que, según los cálculos, tendría la propiedad buscada.",
         )
@@ -842,18 +862,19 @@ def _explain(p, sentence, card):
         and trade[4] == "raw-material cost"
         and "estimated" in trade[0]
         and "resistencia estimada" in card["summary"]
+        and (outcome := _outcome(sentence))
         and cite(r"\b(?:redesign|design)\w* [^.]{0,48}\bsteels?\b")
-        and cite(r"\blanguage model\b[^.]{0,75}\bcomposition\b")
+        and cite(r"\blanguage model\b[^.]{0,75}\bcompositions?\b")
     ):
         card.update(
             use="Podría ayudar a una fábrica a elegir qué mezclas ensayar primero.",
             limit="El ahorro solo cubre la materia prima.",
             short="Acero con materias primas más baratas",
-            fact=f"{_es(trade[3])}% de ahorro",
+            fact=f"{_es(trade[3])}% de ahorro estimado",
         )
         return story(
-            "Una IA ayudó a buscar mezclas más baratas para fabricar acero",
-            f"La materia prima costó un {_es(trade[3])}% menos. " + card["summary"],
+            "La IA propuso mezclas de acero con menor costo estimado",
+            f"El costo estimado de la materia prima sería un {_es(trade[3])}% menor. " + outcome[1],
             "Probar cada combinación de metales lleva tiempo. La IA ayudó a reducir la lista de candidatas.",
         )
 

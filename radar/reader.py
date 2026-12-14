@@ -148,7 +148,7 @@ def front(
         flags = ("Leído · " if card.read else "") + ("Guardado · " if card.saved else "")
         if card.changed:
             flags += "Actualizado · "
-        passage = summary["summary"] if summary else _focus(d.passage, width - 5)
+        passage = reading_text(summary) if summary else _focus(d.passage, width - 5)
         passage = clean(re.sub(r"https?://\S+", "…", passage))
         if not raw and not summary:
             passage = "Extracto original · " + passage
@@ -243,6 +243,31 @@ def _implication(d):
     return "La diferencia vale para la referencia y las condiciones citadas."
 
 
+def reading_text(summary):
+    """Keep precise text for evidence and comparisons that rounding could hide."""
+    if summary.get("reading"):
+        return summary["reading"]
+    text = summary.get("summary", "")
+    percentages = re.compile(r"(?<![\d.,–-])(\d+(?:,\d+)?)%")
+    values = [float(x.replace(",", ".")) for x in percentages.findall(text)]
+    if (
+        not values
+        or len(set(values)) != len(set(map(round, values)))
+        or any(0 < v < 1 or v > 99 for v in values)
+        or re.search(r"(?:<|>|±|menos de|más de|al menos|hasta|como máximo|entre |–)", text)
+    ):
+        return text
+
+    def rounded(m):
+        value = float(m[1].replace(",", "."))
+        return f"{round(value)}%" if value <= 100 else m[0]
+
+    out = percentages.sub(rounded, text)
+    if any(not v.is_integer() and v < 100 for v in values):
+        out += " (Cifras redondeadas.)"
+    return out
+
+
 def detail(card, summary=None, evidence=False):
     d = card.decision
     p = d.primary
@@ -250,6 +275,12 @@ def detail(card, summary=None, evidence=False):
     if evidence:
         lines.extend([clean(p.url), clean(p.source + " " + p.version), ""])
         if summary:
+            if (
+                summary.get("summary")
+                and reading_text(summary) != summary.get("summary")
+                and not summary.get("reading")
+            ):
+                lines.extend(["Cifras originales", summary["summary"], ""])
             if summary.get("measure"):
                 lines += ["Cómo leer la cifra", summary["measure"], ""]
             for i, text in enumerate(summary["evidence"]):
@@ -280,7 +311,7 @@ def detail(card, summary=None, evidence=False):
             lines.append("Qué se investigó")
         elif summary.get("use"):
             lines.append("Qué encontraron")
-        lines.extend([summary["summary"], ""])
+        lines.extend([reading_text(summary), ""])
         if summary.get("context"):
             lines.extend(["Por qué importa", summary["context"], ""])
         if summary.get("use"):
@@ -309,12 +340,14 @@ def detail(card, summary=None, evidence=False):
             )
         elif len(d.signals) > 2 and not (summary or {}).get("context"):
             lines.append("Respaldo · " + d.signals[2])
-        if not (summary or {}).get("context"):
-            lines.extend(clean(s) for s in d.reasons if s.startswith("Límite"))
+        lines.extend(clean(s) for s in d.reasons if s.startswith("Límite"))
         if not card.reviewed and d.status in ("follow", "reject") and not d.score:
             lines.extend(d.reasons)
         else:
-            lines.append("Límite · RADAR no confirmó que otro equipo obtuviera el mismo resultado.")
+            if not (summary or {}).get("limit") and not any(
+                s.startswith("Límite") for s in d.reasons
+            ):
+                lines.append("Límite · RADAR no identificó una limitación explícita en el resumen.")
             if not card.reviewed and not (summary or {}).get("context") and _implication(d):
                 lines.append("Interpretación · " + _implication(d))
     return lines

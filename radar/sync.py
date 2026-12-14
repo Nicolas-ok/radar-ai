@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -21,6 +22,8 @@ def local_time(date: datetime) -> str:
 
 def due(db: Archive, conf: Settings, now: datetime) -> list[str]:
     health = db.health()
+    if "_sync" in health and parse_time(health["_sync"]["next"]) > now:
+        return []
     return [
         name
         for name in conf.active
@@ -45,8 +48,30 @@ def coverage(db: Archive, conf: Settings, now: datetime) -> str:
     return f"{when}    {status}{ratio}"
 
 
+def edition_status(db, conf, now):
+    health = db.health()
+    if "_sync" in health:
+        return "Falló la actualización · s fuentes"
+    channels = [health.get(k, {}) for k in conf.active]
+    valid = [s for s in channels if s.get("ok")]
+    if not valid:
+        return coverage(db, conf, now)
+    latest = max(parse_time(s["valid"]) for s in valid).astimezone(BA)
+    when = (
+        latest.strftime("%H:%M")
+        if latest.date() == now.astimezone(BA).date()
+        else local_time(latest)
+    )
+    status = "En caché" if due(db, conf, now) else "Actualizado"
+    notes = sum(bool(s.get("warnings") or s.get("archive_note")) for s in valid)
+    suffix = f" · {notes} con avisos" if notes else ""
+    return f"{status} {when} · {len(valid)}/{len(channels)} canales{suffix}"
+
+
 def health_lines(db, conf):
     health = db.health()
+    if "_sync" in health:
+        yield health["_sync"]["error"]
     for key in conf.active:
         source = feeds.SOURCES[key]
         row = health.get(key)
@@ -76,6 +101,8 @@ def source_summary(db, conf, now, loading):
         "",
         "Estado de los canales",
     ]
+    if "_sync" in health:
+        lines.insert(1, health["_sync"]["error"])
     notes = []
     for key in conf.active:
         row = health.get(key)
@@ -111,6 +138,22 @@ def source_summary(db, conf, now, loading):
 
 def synchronize(db: Archive, conf: Settings, now: datetime):
     pending = due(db, conf, now)
+    if not pending:
+        return
+    try:
+        _run_sync(db, conf, now, pending)
+    except Exception as exc:
+        message = f"Falló la sincronización · {type(exc).__name__} · {local_time(now)}"
+        failure = {"error": message, "next": stamp(now + timedelta(minutes=15))}
+        with db.transaction():
+            db.conn.execute(
+                "INSERT OR REPLACE INTO health VALUES ('_sync',?)", (json.dumps(failure),)
+            )
+        raise RuntimeError(message) from exc
+    db.conn.execute("DELETE FROM health WHERE feed='_sync'")
+
+
+def _run_sync(db, conf, now, pending):
     previous = db.health()
 
     jobs, updates, items = {}, {}, []

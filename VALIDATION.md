@@ -201,3 +201,7 @@ memoria máxima. En seguimiento MiniLM y E5 sugieren una tarea cada uno, BGE
 nueve, algunas confunden clasificación de video con imágenes. No se etiquetó
 el seguimiento. Los umbrales heredados no están calibrados entre modelos.
 La recuperación de un tema no certifica cifras ni modifica la publicación.
+
+## Estabilización 2.9
+
+[Auditoría y límites de los 4571 trabajos](docs/evaluation.md). La revisión endurece la distinción entre magnitud de cambio y nivel absoluto. La reducción de cobertura se informa por separado del cupo.

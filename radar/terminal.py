@@ -12,22 +12,64 @@ from datetime import UTC, datetime
 from time import monotonic
 
 from .archive import BA, local_day
+from .core import fold
 from .edition import SECTIONS, article, cover, page_size
 from .explore import FILTERS, explain, filtered, with_week
 from .live import Refresh
 from .reader import _empty, _title
-from .sync import MONTHS, coverage, local_time, source_summary
+from .sync import MONTHS, edition_status, local_time, source_summary
 
 
-def keypress(fd):
+class Paste:
+    """Ignore bracketed paste across reads without blocking refresh or resize."""
+
+    def __init__(self):
+        self.tail = None
+
+    def consume(self, fd):
+        if self.tail is None:
+            self.tail = bytearray()
+        while select.select([fd], [], [], 0.02)[0]:
+            byte = os.read(fd, 1)
+            if not byte:
+                return "\x04"
+            self.tail.extend(byte)
+            del self.tail[:-6]
+            if self.tail == b"\x1b[201~":
+                self.tail = None
+                break
+        return ""
+
+
+def keypress(fd, paste=None):
+    if paste is not None and paste.tail is not None:
+        return paste.consume(fd)
     first = os.read(fd, 1)
     if first == b"\x1b":
         if not select.select([fd], [], [], 0.04)[0]:
-            return "b"
-        if os.read(fd, 1) in (b"[", b"O") and select.select([fd], [], [], 0.04)[0]:
-            return {b"A": "k", b"B": "j", b"C": "n", b"D": "p"}.get(os.read(fd, 1), "")
-        return ""
-    return first.decode("ascii", "ignore") if first else "q"
+            return "ESC"
+        if os.read(fd, 1) not in (b"[", b"O"):
+            return ""
+        seq = bytearray()
+        while select.select([fd], [], [], 0.08)[0]:
+            byte = os.read(fd, 1)
+            if not byte:
+                return ""
+            if len(seq) < 32:
+                seq.extend(byte)
+            if b"@" <= byte <= b"~":
+                break
+        if seq == b"200~":
+            return (paste or Paste()).consume(fd)
+        return {b"A": "k", b"B": "j", b"C": "n", b"D": "p"}.get(bytes(seq), "")
+    if first and first[0] >= 194:
+        size = 2 if first[0] < 224 else 3 if first[0] < 240 else 4
+        while len(first) < size and select.select([fd], [], [], 0.05)[0]:
+            extra = os.read(fd, 1)
+            if not extra:
+                break
+            first += extra
+    return first.decode("utf-8", "ignore") if first else "\x04"
 
 
 class Session:
@@ -35,10 +77,13 @@ class Session:
         self.db, self.conf, self.mode, self.now = db, conf, mode, now
         self.offline, self.demo = offline, demo
         self.refresh = Refresh(db, conf, offline, now)
-        self.styled = os.environ.get("TERM") != "dumb" and "NO_COLOR" not in os.environ
+        self.styled = os.environ.get("TERM") != "dumb" and not os.environ.get("NO_COLOR")
         self.view = "list"
         self.undo = []
         self.positions = {}
+        self.query = ""
+        self.editing = False
+        self.previous_query = ""
         self.cards = []
         self.idx = self.offset = self.menu = 0
         self.filter_index = 0
@@ -78,6 +123,17 @@ class Session:
 
     def apply_filter(self):
         self.cards = filtered(self.db, self.all_cards, self.filter_index)
+        if self.query.strip():
+            needle = fold(self.query.strip())
+
+            def matches(card):
+                item = card.decision.primary
+                b = self.summary(card) or {}
+                return needle in fold(
+                    " ".join((item.title, item.source, b.get("title", ""), b.get("summary", "")))
+                )
+
+            self.cards = [c for c in self.cards if matches(c)]
         key = self.positions.get(self.mode)
         self.idx = next(
             (i for i, c in enumerate(self.cards) if c.key == key),
@@ -177,7 +233,7 @@ class Session:
                 "DEMO · datos ficticios · " + local_time(self.now)
                 if self.demo
                 else ("Sin conexión · " if self.offline else "")
-                + coverage(self.db, self.conf, self.now)
+                + edition_status(self.db, self.conf, self.now)
             )
             if self.mode == "today" and self.edition_day != local_day(self.now):
                 header = f"Edición del {self.edition_day} · Tab → 1 para abrir la de hoy"
@@ -214,6 +270,12 @@ class Session:
                     if self.filter_index == 1 and self.all_cards
                     else "Sin coincidencias."
                 ) + " Pulsá b para quitar el filtro o f para cambiarlo."
+            if self.query or self.editing:
+                empty = (
+                    "Sin coincidencias en esta lista. Esc cancela la búsqueda."
+                    if self.editing
+                    else "Sin coincidencias. Pulsá b para quitar la búsqueda."
+                )
             local = self.now.astimezone(BA)
             weekday = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[
                 local.weekday()
@@ -228,11 +290,21 @@ class Session:
                 width,
                 rows,
                 self.styled,
-                self.message,
+                ("/ " + self.query[-max(1, width - 27) :] + "▏  Enter aplicar  Esc salir")
+                if self.editing
+                else self.message,
                 empty,
                 self.refresh.options.context,
                 self.recap.intersection(c.key for c in self.cards),
-                FILTERS[self.filter_index] if self.filter_index else "",
+                " · ".join(
+                    filter(
+                        None,
+                        (
+                            FILTERS[self.filter_index] if self.filter_index else "",
+                            f"/ {self.query}" if self.query else "",
+                        ),
+                    )
+                ),
                 f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
             )
         elif self.view == "sources":
@@ -246,11 +318,11 @@ class Session:
             if self.alternate != self.card.key:
                 note = "a versión Ollama   e evidencia   b volver   ? ayuda   q salir"
             elif self.db.summary(self.card.decision, self.conf):
-                note = "Ollama · borrador sin verificar   a Pliego   e evidencia   b volver"
+                note = "Ollama · borrador sin verificar   a versión base   e evidencia   b volver"
             elif self.editor and self.editor.is_alive():
                 note = "Ollama está redactando…   a Pliego   b volver"
             else:
-                note = "Sin borrador disponible · se muestra Pliego   a volver"
+                note = "Sin borrador disponible · se muestra la versión base   a volver"
         screen, self.offset = article(
             self.view,
             self.card,
@@ -262,11 +334,13 @@ class Session:
             self.offset,
             note,
             self.menu,
+            self.mode,
         )
         return screen
 
     def switch(self, mode):
         self.remember()
+        self.query = ""
         self.mode, self.view = mode, "list"
         self.filter_index = 0
         if mode == "today":
@@ -306,7 +380,7 @@ class Session:
             self.load()
         else:
             self.reload_card(key)
-            if self.filter_index and self.view == "list":
+            if (self.query or self.filter_index) and self.view == "list":
                 self.remember()
                 self.apply_filter()
 
@@ -322,7 +396,30 @@ class Session:
             return
         self.message = ""
         enter = k in ("\r", "\n")
-        back = k in ("b", "\x7f")
+        if self.editing:
+            if k == "ESC":
+                self.query = self.previous_query
+                self.editing = False
+            elif enter:
+                self.editing = False
+                self.query = self.query.strip()
+            elif k in ("\x7f", "\b"):
+                self.query = self.query[:-1]
+            elif len(k) == 1 and k.isprintable() and len(self.query) < 80:
+                self.query += k
+            self.idx = 0
+            self.apply_filter()
+            return
+        if k == "/" and self.view == "list" and self.mode != "profile":
+            self.remember()
+            self.previous_query = self.query
+            self.editing = True
+            return
+        back = k in ("b", "\x7f", "ESC")
+        if back and self.query and self.view == "list":
+            self.query = ""
+            self.apply_filter()
+            return
         if self.view == "menu":
             if back or k == "\t":
                 self.view, self.offset = self.previous
@@ -403,7 +500,7 @@ class Session:
                         self.idx = target
                 else:
                     self.idx = max(0, min(len(self.cards) - 1, self.idx + (1 if k == "j" else -1)))
-            elif self.view == "list" and (enter or k.isdigit()):
+            elif self.view == "list" and (enter or (k.isascii() and k.isdigit())):
                 if not enter:
                     number = int(k) or 10
                     if number > min(self.size, len(self.cards) - self.start):
@@ -432,9 +529,10 @@ def run(db, conf, mode, now, offline, demo):
     saved = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd)
-        print("\033[?1049h\033[?25l", end="")
+        print("\033[?1049h\033[?25l\033[?2004h", end="")
         last_size = None
         dirty = True
+        paste = Paste()
         deadline = 0
         while True:
             if monotonic() >= deadline:
@@ -446,12 +544,12 @@ def run(db, conf, mode, now, offline, demo):
                 last_size = size
                 dirty = False
             if select.select([fd], [], [], 0.25)[0]:
-                k = keypress(fd)
-                if k in ("q", "\x04", "\x03"):
+                k = keypress(fd, paste)
+                if (k == "q" and not session.editing) or k in ("\x04", "\x03"):
                     break
                 session.handle(k)
                 dirty = True
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-        print("\033[?25h\033[?1049l", end="", flush=True)
+        print("\033[?2004l\033[?25h\033[?1049l", end="", flush=True)
     return 0

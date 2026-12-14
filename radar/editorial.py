@@ -127,7 +127,7 @@ _AI = _terms(
     r"backpropagation|retropropagacion|mixture.of.experts|language agents?|agentic.rl|language.model(s)?|redes convolucionales|convolutional networks?|"
     r"vision.language models?|vision.language.action models?|large multimodal models?|neural networks?|deep (?:reinforcement|representation) learning|convolutional neural networks?|graph neural networks?|generative adversarial networks?|large reasoning models?|"
     r"ai|ia|artificial intelligence|inteligencia artificial|deep learning|machine learning|"
-    r"reinforcement learning|aprendizaje (?:automatico|profundo|por refuerzo)|neural|"
+    r"reinforcement learning|aprendizaje (?:automatico|profundo|por refuerzo)|neural(?! (?:activity|circuits?|tissue|cells?|pathways?|responses?|recordings?|signals?)\b)|"
     r"neuronal(?:es)?|llms?|language models?|modelos? de lenguaje|"
     r"(?<!current )(?<!power )(?<!electric )transformers?|"
     r"computer vision|vision por computadora|vision artificial|generative models?|"
@@ -295,11 +295,28 @@ def _number(value: str) -> float:
 
 def _material(sentence: str) -> bool:
     """An effect size is necessary here, but never sufficient on its own."""
+    sentence = re.sub(r"\$(\d+(?:\.\d+)?)\$(?=\s+(?:percentage )?points?\b)", r"\1", sentence)
     if pair := _PAIR.search(sentence):
         before, after = map(_number, pair.groups())
         return before != after and abs(after - before) >= 0.1 * max(before, after)
     for match in _DELTA.finditer(sentence):
         amount, unit = match.groups()
+        if unit == "%":
+            # A level (or a confidence interval) is not a measured difference.
+            before = sentence[: match.start()]
+            after = sentence[match.end() :]
+            relative = re.match(
+                r"\s+(?:(?:relative|average|overall|absolute)\s+)?(?:lower|higher|fewer|less|more|faster|slower|better|worse|improvement|increase|decrease|reduction|gain|drop|savings?|menos|mas|de mejora)\b",
+                after,
+            )
+            change = re.search(
+                r"\b(?:by|reduction of|increase of|improvement of|gain of|decrease of|drop of|bajo un|disminuyo un|se redujo un|mejoro un|aumento un|reduccion de(?:l)?|ahorro de(?:l)?)\s+(?:(?:up to|at least|around|approximately|over|about|more than|an average of|hasta|un)\s+)*$",
+                before,
+            )
+            if change and re.match(r"\s+of\b", after):
+                change = None
+            if not relative and not change:
+                continue
         threshold = 1.5 if unit in {"x", "×", "fold"} else 5
         if _number(amount) >= threshold:
             return True
@@ -449,7 +466,7 @@ def _review(item: Item) -> _Reading:
         limits = next(
             (s for s, n in zip(sentences, normalized, strict=True) if _LIMIT.search(n)), ""
         )
-        reasons = ("Límite declarado · " + limits[:160],) if limits else ()
+        reasons = ("Límite declarado · " + limits,) if limits else ()
         findings.append(
             _Reading("eligible", reasons, tuple(signals), window[begin : begin + 480], score)
         )

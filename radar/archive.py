@@ -207,7 +207,7 @@ class Archive:
             day = local_day(now)
             rerank = self.conn.execute(
                 """SELECT 1 FROM slots s JOIN works w ON w.key=s.work
-                JOIN decisions d ON w.latest=d.id WHERE s.day=? AND d.rule<>? AND d.rule NOT IN ('2.3','2.5','2.6','2.7') LIMIT 1""",
+                JOIN decisions d ON w.latest=d.id WHERE s.day=? AND d.rule<>? AND d.rule NOT IN ('2.3','2.5','2.6','2.7','2.8') LIMIT 1""",
                 (day, RULE_VERSION),
             ).fetchone()
             archive = self.conn.execute(
@@ -238,13 +238,32 @@ class Archive:
             decisions = decide(
                 [_unpack(raw, uid) for uid, raw, _ in archive], now, assess, include_week=True
             )
+            # On a split, preserve user state on the branch containing the
+            # publication that originally supplied the key, regardless of rank.
+            reserved = set(previous.values())
+            owners = {key: uid for uid, key in previous.items() if uid.startswith(key)}
             assigned = set()
             for rank, d in enumerate(decisions):
                 ids = sorted(i.id for i in d.members)
-                old = sorted({previous[i] for i in ids if i in previous} - assigned)
-                key = old[0] if old else d.primary.id[:12]
-                if key in assigned:
-                    key = next(uid[:12] for uid in ids if uid[:12] not in assigned)
+                old = sorted(
+                    {
+                        previous[i]
+                        for i in ids
+                        if i in previous and owners.get(previous[i], i) in ids
+                    }
+                    - assigned
+                )
+                if old:
+                    key = old[0]
+                else:
+                    uid = d.primary.id
+                    size = 12
+                    while uid[:size] in reserved or uid[:size] in assigned:
+                        size += 1
+                        if size > len(uid):
+                            raise ValueError("No se pudo asignar una identidad única.")
+                    key = uid[:size]
+                assigned.update(old)
                 assigned.add(key)
                 self.conn.execute("INSERT OR IGNORE INTO works(key) VALUES (?)", (key,))
                 for alias in old[1:]:

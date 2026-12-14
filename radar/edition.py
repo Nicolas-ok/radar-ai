@@ -4,9 +4,9 @@ import re
 import textwrap
 import unicodedata
 
-from .core import clean
+from .core import clean, fold
 from .preferences import topics
-from .reader import _focus, _label, _style, _title, clip, detail
+from .reader import _focus, _label, _style, _title, clip, detail, reading_text
 
 SECTIONS = {
     "today": "Hoy",
@@ -29,7 +29,7 @@ def profile(db, options):
     for key, label, value in (
         ("a", "Avisos de hallazgos afines", options.alerts),
         ("r", "Actualizar mientras leo", options.auto),
-        ("c", "Contexto en portada", options.context),
+        ("c", "Título original en portada", options.context),
     ):
         lines.append(f"{key}   {label:<29} {'sí' if value else 'no'}")
     lines += ["", f"Mis temas · {votes} votos locales"]
@@ -71,18 +71,113 @@ def pair(left, right, width, styled, left_code="", right_code="2"):
     )
 
 
-def study_line(card, brief):
-    d = card.decision
+def _proof(d):
+    # Only use direct evidence. A second source is not a replication.
     if d.status == "withdrawn":
-        return _title(card, None), "Retirado"
-    info = brief or {}
-    title = clean(info.get("short") or _title(card, brief))
-    fact = clean(info.get("fact", ""))
-    if card.changed:
-        fact = "Actualizado"
-    elif not fact:
-        fact = next(iter(topics(d.primary)), _label(card).split(" · ")[0])
-    return title, fact
+        return "—"
+    text = fold(d.passage)
+    if re.search(r"\b(?:not|never|without|future work|planned|proposed trial)\b", text):
+        return "—"
+    signals = set(d.signals)
+    if re.search(
+        r"\b(?:independently replicated|independent replication confirmed)\b", text
+    ) and not re.search(r"\b(?:not|failed|never|could)\b", text):
+        return "Replicada"
+    kinds = [
+        label
+        for pattern, label in (
+            (
+                r"\b(?:simulated (?:tasks?|trials?|scenarios?)|in (?:a |the )?simulations?|in silico|en (?:una )?simulacion|in (?:a |the )?simulator)\b",
+                "Simulación",
+            ),
+            (
+                r"\b(?:field (?:trial|test)s?|tested in the field|ensayos? de campo|pruebas? de campo)\b",
+                "Campo",
+            ),
+            (
+                r"\b(?:lab(?:oratory)? (?:experiments?|tests?)|in the lab(?:oratory)?|en laboratorio)\b",
+                "Laboratorio",
+            ),
+        )
+        if re.search(pattern, text)
+    ]
+    if (
+        not kinds
+        and "prueba física o ensayo identificado" in signals
+        and re.search(r"\bwe (?:cast|fabricated|manufactured|built and tested)\b", text)
+    ):
+        return "Física"
+    if kinds:
+        return kinds[0] if len(kinds) == 1 else "—"
+    # Evaluation context sometimes appears immediately before the cited result.
+    start = d.primary.text.find(d.passage)
+    prior = fold(d.primary.text[:start]).strip() if start > 0 else ""
+    surrounding = prior.rsplit(". ", 1)[-1:]
+    context = " ".join([*surrounding, text])
+    if re.search(r"\b(?:not|never|planned|without)\b", context):
+        return "—"
+    if re.search(r"\b(?:in silico|simulation|simulated)\b", fold(d.primary.title)):
+        return "Simulación"
+    if re.search(
+        r"\b(?:we (?:test|evaluate)\w* [^.]{0,90} on (?:a |an )?[^.]{0,30}(?:cluster|devices?|phones?)|on-device tests?)\b",
+        context,
+    ):
+        return "En equipos"
+    if re.search(r"\b(?:datasets?|test sets?|benchmarks?|scored blind)\b", context):
+        return "Datos"
+    return "—"
+
+
+def _topic(item):
+    name = next(iter(topics(item)), "")
+    if re.search(
+        r"\b(?:crystalline materials|materials editing|crystals|alloys|steels)\b", fold(item.title)
+    ):
+        return "Materiales"
+    aliases = {
+        "Ciencias de la Tierra": "Geología",
+        "Eficiencia de cómputo": "Cómputo",
+        "Aprendizaje por refuerzo": "Aprendizaje",
+        "Agentes y automatización": "Agentes",
+        "Interacción entre agentes": "Agentes",
+        "Conducción autónoma": "Conducción",
+        "Biología y química": "Biociencias",
+    }
+    if not name:
+        title = fold(item.title)
+        if "language model" in title:
+            return "Lenguaje"
+        if "crowd" in title:
+            return "Multitudes"
+    return aliases.get(name, name) or "—"
+
+
+def _headline(card, info):
+    d = card.decision
+    title = clean(_title(card, info))
+    if not info or d.status == "withdrawn" or info.get("uncertain") or info.get("purpose_only"):
+        return title
+    if " · " in title:
+        subject, claim = title.split(" · ", 1)
+        if not subject.startswith(("Una ", "Un ", "El ", "La ")):
+            title = claim[0].upper() + claim[1:] if claim else subject
+    if (
+        "¿" in title
+        or title.startswith(("Cómo ", "Qué ", "Evaluación de ", "Diseño de "))
+        or (
+            info.get("family")
+            and not re.search(r"\b(?:logró|mejoró|bajó|subió|redujo|acertó|pasó)\b", title)
+        )
+    ):
+        result = reading_text(info)
+        if result:
+            return re.split(r"(?<=[.!?])\s+", clean(result))[0].rstrip(".")
+    return title
+
+
+def _cell(value, width):
+    text = clip(value, width)
+    return text + " " * max(0, width - cells(text))
 
 
 def _paragraph(text, width):
@@ -98,8 +193,9 @@ def _paragraph(text, width):
 
 def _anchor(card, info, index, total, width, styled):
     position = f"{index + 1:02} / {total:02}"
-    title = clip(clean(_title(card, info)), width - len(position) - 6)
-    return pair(title, position, width, styled, "1", "1;33")
+    original = clean(card.decision.primary.title)
+    title = clip(original, width - len(position) - 6) if original != _headline(card, info) else ""
+    return pair(title, position, width, styled, "38;5;249", "1;33")
 
 
 def _columns(fields, width, styled):
@@ -152,55 +248,53 @@ def cover(
         status = status.replace(" ".join(date.split()[1:3]) + " · ", "")
     status = re.sub(r"(\d\d:\d\d) (?!·)", r"\1 · ", status)
     if not wide:
-        status = status.replace("Cobertura parcial", "Parcial").replace(" canales", "")
-    brand = "radar" + ("    " + date if date and wide else "")
-    if len(brand) + len(status) + 1 > width:
-        brand = "radar"
-    lines = [
-        pair(brand, status, width, styled, "1")
-        if len(brand) + len(status) < width
+        status = (
+            status.replace("Actualizado ", "")
+            .replace("con avisos", "avisos")
+            .replace("Cobertura parcial", "Parcial")
+            .replace(" canales", "")
+        )
+    name = "RADAR / " + SECTIONS[mode]
+    if cells(name) + cells(status) + 1 > width:
+        name = "RADAR"
+    if date and cells(name) + cells(date) + cells(status) + 6 < width:
+        name += "    " + date
+    top = (
+        pair(name, status, width, styled, "", "0")
+        if cells(name) + cells(status) < width
         else clip(status, width)
-    ]
+    )
+    lines = [top.replace("RADAR", _style("RADAR", "1;33", styled), 1)]
     if spacious:
-        name = "RADAR   /   Pliego"
-        if cells(name) + cells(date) + cells(status) + 8 <= width:
-            left = name + ("     " + date if date else "")
-            lines[0] = pair(left, status, width, styled, "", "0").replace(
-                name,
-                _style("RADAR", "1;33", styled)
-                + _style("   /   ", "2", styled)
-                + _style("Pliego", "1", styled),
-                1,
-            )
         lines.insert(0, "")
         lines.append(_style("━" * 5, "33", styled) + _style("─" * (width - 5), "2", styled))
     if roomy:
         lines.append("")
-    section = SECTIONS[mode]
-    if mode == "today" and recap and len(recap) == total:
-        section = "De la semana · sin novedades hoy"
+    weekly = len(recap)
+    daily = total - weekly
+    section = f"{SECTIONS[mode]} · {total}"
+    if mode == "today":
+        section = f"Hoy · {daily} " + ("nuevo" if daily == 1 else "nuevos")
+        if weekly and not daily:
+            section = f"De la semana · {weekly} · sin novedades hoy"
     if label:
         section += " · " + label
-    if total > len(group):
-        section += f"   {start + 1}–{start + len(group)}/{total}  n/p"
-    if group and all(c.read for c in group):
+    elif group and all(c.read for c in group):
         section += " · " + ("Edición leída" if total == len(group) else "Página leída")
     if mode == "follow":
         section += " · en revisión"
     boundary = next((n for n, c in enumerate(group) if c.key in recap), None)
-    split = boundary is not None and len(recap) != total
+    split = boundary is not None and weekly != total
+    columns = width >= 74 and bool(group)
+    topic_width = 16 if width >= 96 else 12
+    title_width = width - gutter - (topic_width + 17 if columns else 0)
 
     def heading(name, first=True):
-        lines.append(
-            pair(
-                " " * gutter + name,
-                "En el estudio" if first and wide and group else "",
-                width,
-                styled,
-                "1",
-                "2",
-            )
-        )
+        label_width = title_width if first else width - gutter
+        line = " " * gutter + _cell(name, max(1, label_width))
+        if first and columns:
+            line += "   " + _cell("Tema", topic_width) + "   Prueba"
+        lines.append(_style(line.rstrip(), "1", styled))
 
     if boundary != 0 or not split:
         heading(section)
@@ -208,28 +302,35 @@ def cover(
         if n == boundary and split:
             if spacious and n:
                 lines.append("")
-            heading("De la semana", first=n == 0)
-        title, fact = study_line(card, brief)
+            heading(f"De la semana · {weekly}", first=n == 0)
         active = n == focus
         prefix = ("›" if active else " ") + f"{n + 1:02}"
         mark = {1: "+", -1: "−", 0: ""}[card.vote] or (
             "*" if card.saved else "·" if card.read else ""
         )
-        if wide and fact and title.startswith(fact + " · "):
-            title = title[len(fact) + 3 :]
-            title = title[:1].upper() + title[1:]
-        if not wide or cells(fact) > width // 3:
-            fact = ""
-        space = max(1, width - gutter - 1 - cells(fact))
-        left = clip(title, space)
-        code = "1;33" if active else "2" if card.read else ""
-        lines.append(
-            _style(prefix, "1;33" if active else "2", styled)
-            + ("  " if spacious else "")
-            + _style(mark or " ", "1;33" if card.vote else "1", styled)
-            + ("  " if spacious else " ")
-            + pair(left, fact, width - gutter, styled, code, "1" if active else "2")
-        )
+        pad = "  " if spacious else ""
+        prefix += pad
+        gap = pad or " "
+        title = _cell(_headline(card, brief), title_width)
+        right = ""
+        if columns:
+            right = (
+                "   "
+                + _cell(_topic(card.decision.primary), topic_width)
+                + "   "
+                + _cell(_proof(card.decision), 11)
+            )
+        if active:
+            line = prefix + (mark or " ") + gap + title + right
+            lines.append(_style(line, "48;5;236;38;5;255;1", styled))
+        else:
+            lines.append(
+                _style(prefix, "38;5;249", styled)
+                + _style(mark or " ", "1;33" if card.vote else "1", styled)
+                + gap
+                + _style(title, "38;5;248", styled and card.read)
+                + _style(right, "38;5;250", styled)
+            )
     if spacious:
         lines.append("")
     lines.append(_style("─" * width, "2", styled))
@@ -239,14 +340,13 @@ def cover(
         info = briefs[focus] or {}
         indent = "    " if wide else ""
         body = min(84, width - len(indent))
-        text = info.get("summary") or "Extracto original · " + _focus(d.passage)
-        extra = info.get("use") or info.get("context") if context else ""
-        caution = info.get("limit", "") if d.status != "withdrawn" else ""
+        text = reading_text(info) or "Extracto original · " + _focus(d.passage)
+        caution = info.get("limit", "")
         if d.status == "withdrawn":
-            text, extra = (
-                "La fuente retiró este resultado. Abrí la ficha para consultar el aviso.",
-                "",
-            )
+            text = "La fuente retiró este resultado. Abrí la ficha para consultar el aviso."
+            caution = ""
+        elif not caution:
+            caution = next((x.partition(" · ")[2] for x in d.reasons if x.startswith("Límite")), "")
         src = clean(d.primary.source).split(",")[0]
         kind = _label(card).split(" · ")[0]
         if kind == "preprint":
@@ -267,47 +367,34 @@ def cover(
             tail = " · ".join([kind, *flags])
             available = body - cells(tail) - 3
             meta = clip(src, available) + " · " + tail if available >= 6 else tail
-        if spacious and rows >= 37:
-            lines.extend(["", _anchor(card, info, idx, total, width, styled)])
-        elif spacious:
-            lines[-1] = _anchor(card, info, idx, total, width, styled)
-        room = max(1, rows - len(lines) - 3)
-        fields = [("Hallazgo", text)]
-        if context and d.status != "withdrawn":
-            fields.extend(
-                [("Por qué importa", info.get("context")), ("Posible uso", info.get("use"))]
-            )
-        fields.extend([("Límite", caution), ("Fuente", meta)])
+        if spacious and context:
+            if rows >= 37:
+                lines.append("")
+            lines.append(_anchor(card, info, idx, total, width, styled))
+        room = max(1, rows - len(lines) - 2)
+        fields = [
+            ("Hallazgo" if not info.get("purpose_only") else "Pregunta", text),
+            ("Límite", caution),
+            ("Fuente", meta),
+        ]
         expanded = _columns(fields, width, styled) if spacious else []
         if expanded and len(expanded) <= room:
             lines.extend(expanded)
         else:
-            preview = textwrap.wrap(clean(text), body, max_lines=room, placeholder="…") or [""]
-            note = textwrap.wrap(clean(extra), body) if extra else []
-            limits = textwrap.wrap(clean(caution), body)
-            if len(note) + len(limits) + len(preview) <= room:
-                note.extend(limits)
-            elif len(limits) + len(preview) <= room and limits:
-                note = limits
-            elif len(note) + len(preview) > room:
-                note = []
-            why = clean(info.get("context", "")) if context and d.status != "withdrawn" else ""
-            if why and why not in (text, extra, caution) and extra and caution:
-                explanation = textwrap.wrap(why, body)
-                if len(preview) + len(explanation) + len(note) + 2 <= room and note and limits:
-                    note = explanation + note
-            spare = room - len(preview) - len(note)
-            if spare >= 3:
-                lines.append("")
-                spare -= 1
+            limit_lines = (
+                textwrap.wrap("Límite · " + clean(caution), body) if caution and room >= 3 else []
+            )
+            budget = max(1, room - 1 - min(len(limit_lines), max(0, room - 2)))
+            preview = textwrap.wrap(clean(text), body, max_lines=budget, placeholder="…") or [""]
             lines.extend(indent + _style(clip(t, body), "1", styled) for t in preview)
-            if note and spare:
-                lines.append("")
-                spare -= 1
-            lines.extend(indent + clip(t, body) for t in note)
-            if spare:
-                lines.append("")
-            lines.append(indent + _style(clip(meta, body), "2", styled))
+            remaining = room - 1 - len(preview)
+            if limit_lines and remaining:
+                for part in textwrap.wrap(
+                    "Límite · " + clean(caution), body, max_lines=remaining, placeholder="…"
+                ):
+                    lines.append(indent + clip(part, body))
+            if room >= 2:
+                lines.append(indent + _style(clip(meta, body), "38;5;250", styled))
     else:
         if not label:
             empty = {
@@ -321,37 +408,33 @@ def cover(
         )
     keys = next(
         (
-            hint
-            for hint in (
-                "↑↓ elegir  Enter leer  g guardar  +/− votar  Tab índice  s fuentes  ? ayuda  q salir",
-                "↑↓ elegir  Enter leer  g guardar  +/− votar  Tab índice  ? ayuda  q salir",
-                "↑↓ elegir  Enter leer  g guardar  Tab índice  ? ayuda  q salir",
-                "↑↓  Enter leer  Tab índice  ? ayuda  q",
+            k
+            for k in (
+                "↑↓ elegir    Enter leer    g guardar    +/− votar    / buscar    ? ayuda    q salir",
+                "↑↓ elegir  Enter leer  g guardar  +/− votar  / buscar  ? ayuda  q salir",
+                "↑↓ elegir  Enter leer  / buscar  ? ayuda  q salir",
+                "↑↓  Enter leer  / buscar  ?  q salir",
             )
-            if len(hint) <= width
+            if len(k) <= width
         ),
         "Enter leer  ? ayuda  q",
     )
-    if spacious:
-        actions = "↑↓ elegir   Enter leer   e evidencia   g guardar   +/− votar   o original"
-        utility = "Tab índice   s fuentes   ? ayuda   q salir"
-        if len(actions) + len(utility) + 3 > width:
-            actions = actions.replace("   ", "  ")
-        if len(actions) + len(utility) + 2 > width:
-            utility = "Tab índice   ? ayuda   q salir"
-        if len(actions) + len(utility) + 2 > width:
-            utility = "? ayuda   q salir"
-        keys = actions + " " * (width - len(actions) - len(utility)) + utility
     if not group:
         keys = "b quitar filtro  f cambiar  q salir" if label else "Tab índice  ? ayuda  q salir"
         if not label and width >= 43:
             keys = ("b volver  " if mode != "today" else "s fuentes  ") + keys
+    if label and "/ " in label:
+        keys = (
+            "b quitar búsqueda   / editar   Enter leer   ? ayuda   q salir"
+            if width >= 63
+            else "b quitar búsqueda  ? ayuda  q salir"
+        )
     if len(keys) > width:
         keys = "b volver  ? ayuda  q" if label or mode != "today" else "Tab índice  ? ayuda  q"
     footer = fit(message or keys, width)
     if not message and styled:
         footer = re.sub(
-            r"(?<!\S)(↑↓|Enter|\+/−|e|g|o|q|f|s|b|Tab|\?)(?= |$)",
+            r"(?<!\S)(↑↓|/|Enter|\+/−|e|g|o|q|f|s|b|Tab|\?)(?= |$)",
             lambda m: _style(m[0], "1;33" if m[0] in ("↑↓", "Enter") else "1", True),
             footer,
         )
@@ -382,6 +465,7 @@ _HELP = (
         "Recorrer",
         (
             ("Tab", "Índice y preferencias"),
+            ("/", "Buscar en la lista. Enter aplica y b quita la búsqueda."),
             ("↑ ↓  j k", "Elegir una noticia o desplazar el texto"),
             ("Enter", "Leer la noticia seleccionada"),
             ("1–9 y 0", "Abrir por número. El 0 abre la décima."),
@@ -434,13 +518,14 @@ def _index(current, width, room, styled):
 
 
 def _guide(width, styled):
-    body = [_style("Símbolos de portada", "1;33", styled), ""]
+    body = [_style("Símbolos de portada", "1;33", styled)]
     for mark, label in (
         ("›", "Seleccionada"),
         ("+", "Votaste útil"),
         ("−", "Votaste irrelevante"),
         ("*", "Guardada"),
         ("·", "Leída"),
+        ("—", "Tema o prueba sin identificar"),
     ):
         lines = textwrap.wrap(f"{mark}  {label}", width)
         body.append(_style(mark, "1;33" if mark in "›+−" else "1", styled) + lines[0][1:])
@@ -541,7 +626,7 @@ def _document(view, lines, width, styled):
     return body
 
 
-def article(view, card, brief, lines, width, rows, styled, offset, message, menu=0):
+def article(view, card, brief, lines, width, rows, styled, offset, message, menu=0, mode="today"):
     """A stable frame with independently scrollable content."""
     room = page_height(width, rows)
     wide = width >= 88 and rows >= 30
@@ -566,13 +651,14 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
     progress = f"{offset + 1}–{min(offset + room, len(body))} / {len(body)}" if last else ""
     if view == "menu":
         progress = f"{menu + 1:02} / {len(SECTIONS):02}"
-    brand = "RADAR   /   Pliego   /   " if span >= 64 else ""
+    path = f"   /   {SECTIONS[mode]}   /   " if view in ("detail", "evidence", "why") else "   /   "
+    brand = "RADAR" + path if span >= 64 else ""
     top = pair(brand + title, progress, span, styled, "", "1;33")
     if brand:
         top = top.replace(
             brand + title,
             _style("RADAR", "1;33", styled)
-            + _style("   /   Pliego   /   ", "2", styled)
+            + _style(path, "0", styled)
             + _style(title, "1", styled),
             1,
         )

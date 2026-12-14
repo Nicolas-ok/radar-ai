@@ -2,7 +2,11 @@
 
 RADAR es un lector de avances de inteligencia artificial para la terminal de macOS. Agrupa publicaciones sobre el mismo hallazgo, evalúa la evidencia y arma una portada de hasta diez noticias en castellano. Tus votos y lecturas quedan en un perfil local. El modo base funciona sin modelos ni servicios pagos.
 
-[Cómo se elige una noticia](flujo-portada.svg) · [Arquitectura](ARCHITECTURE.md) · [Resultados y límites](VALIDATION.md)
+[English guide](docs/README.en.md) · [Seguridad](SECURITY.md) · [Cómo se elige una noticia](flujo-portada.svg) · [Arquitectura](ARCHITECTURE.md) · [Resultados y límites](VALIDATION.md) · [Auditoría 2.9](docs/evaluation.md)
+
+## Primera lectura
+
+Con RADAR instalado, ejecutá `python -m radar`. Para una prueba sin conexión ni cambios en tu historial, ejecutá `python -m radar demo`. Con `python -m radar --version` podés distinguir la versión del programa de las reglas editoriales.
 
 ## Instalación
 
@@ -22,7 +26,11 @@ En una terminal nueva, activá el entorno desde la carpeta del proyecto con `sou
 
 ## Pliego · portada interactiva
 
-Con ↑ y ↓ recorrés un índice fijo. La columna **En el estudio** destaca una medida, una condición o un límite documentado. Si falta un dato fiable, muestra el tema o el tipo de publicación. En ventanas angostas se oculta para dar lugar al título. Debajo de la línea se actualizan el resultado, el contexto y la fuente.
+Con ↑ y ↓ recorrés el índice sin marcar lecturas. **Tema** identifica el área y **Prueba** el tipo de evaluación documentada. Un guion indica información insuficiente o ambigua. Las columnas se ocultan por debajo de 75 columnas de terminal. La vista previa muestra hallazgo, límite y fuente cuando están disponibles. La publicación original aparece en gris en terminales amplias. Enter abre el contexto y la aplicación posible. En evidencia se conservan las cifras originales.
+
+Pulsá `/` para buscar por título original, fuente, titular o resumen en la lista actual, sin distinguir mayúsculas ni tildes. Enter aplica, Esc cancela y `b` quita la búsqueda. No traduce las consultas. La búsqueda se combina con el filtro `f`.
+
+El encabezado cuenta canales que respondieron y cuántos informaron avisos. Puede haber entradas duplicadas, incompletas o recortadas. Pulsá `s` para ver los motivos. Si falla una sincronización completa, se conserva el diagnóstico local durante la espera de 15 minutos y hasta la siguiente consulta exitosa.
 
 Enter abre la ficha y marca la lectura. Desde la lista podés pulsar `e` para ver el respaldo sin marcar lectura. `Esc` o `b` vuelve al punto anterior. Tab abre el índice de secciones. Elegí con las flechas y Enter o pulsá un número. Con `?` consultás las teclas y las marcas de estado. Usá `NO_COLOR=1 radar` para leer sin estilos. Al redirigir la salida, RADAR conserva la vista de texto plano.
 
@@ -32,7 +40,7 @@ Enter abre la ficha y marca la lectura. Desde la lista podés pulsar `e` para ve
 4. En seguimiento
 5. Mis preferencias
 
-En preferencias, `a` alterna los avisos, `r` la actualización automática y `c` el contexto de portada. Se guardan en `lector.json` dentro del perfil. En demo son temporales. Los pesos de tus temas reflejan tus votos.
+En preferencias, `a` alterna los avisos, `r` la actualización automática y `c` el título original en la vista previa amplia. Se guardan en `lector.json` dentro del perfil. En demo son temporales. Los pesos de tus temas reflejan tus votos.
 
 En portada, `r` consulta las fuentes pendientes. Con actualización automática, el lector comprueba los vencimientos cada minuto mientras está abierto. Respeta los intervalos por fuente y mantiene las posiciones fijas. En modo base completa vacantes al actualizar. Con modelo local, volvé a entrar a Hoy para asignar vacantes. Al cambiar el día, Tab y 1 abre la nueva edición.
 
@@ -209,3 +217,7 @@ por canal. Se conservan las fechas originales y solo se incorporan primeras
 versiones identificadas. Una incorporación de más de 72 horas necesita
 resumen, evidencia, aplicación y límites para completar la portada. No ocupa
 un cupo de hoy. Pulsá s para ver el detalle de la consulta.
+
+## Licencia
+
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).

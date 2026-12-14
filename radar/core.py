@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-RULE_VERSION = "2.8"
+RULE_VERSION = "2.9"
 DAILY_LIMIT = 10
 
 

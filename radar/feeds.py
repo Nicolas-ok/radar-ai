@@ -19,6 +19,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
+from . import __version__
 from .core import Item, canonical_url, clean, fold, normalize_work, parse_time, utc
 
 
@@ -171,6 +172,10 @@ class _PublicHTTPS(http.client.HTTPSConnection):
         addresses = [ipaddress.ip_address(row[4][0]) for row in addresses]
         if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
             raise FeedError("Destino de red no autorizado")
+        # Prefer one address of each family while keeping the two-attempt budget.
+        alternate = next((ip for ip in addresses if ip.version != addresses[0].version), None)
+        if alternate is not None:
+            addresses = [addresses[0], alternate]
         for i, ip in enumerate(addresses[:2]):
             try:
                 raw = socket.create_connection((str(ip), self.port), timeout=self.timeout)
@@ -223,7 +228,12 @@ def _get(url: str, headers: dict, deadline: float, limit: int):
     # request to the next refresh rather than immediately retrying it.
     tries = int(urlsplit(url).hostname in {"rss.arxiv.org", "export.arxiv.org"})
     redirects = 0
-    headers.update({"User-Agent": "RadarLector/0.1 (local RSS reader)", "Accept-Encoding": "gzip"})
+    headers.update(
+        {
+            "User-Agent": f"RadarLector/{__version__} (+https://github.com/Nicolas-ok/radar-ai)",
+            "Accept-Encoding": "gzip",
+        }
+    )
     while time.monotonic() < deadline:
         try:
             status, meta, data = _request(url, headers, deadline, limit)

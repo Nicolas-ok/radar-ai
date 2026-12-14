@@ -42,6 +42,7 @@ def audit(now, paths):
                 status=d.status,
                 ready=ready,
                 full=full,
+                specific=bool(b.get("specific")),
                 selected=card.key in selected,
                 summary=b.get("summary", ""),
                 heading=b.get("title", ""),
@@ -56,6 +57,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("cutoff", type=parse_time)
     parser.add_argument("paths", type=Path, nargs=2)
+    parser.add_argument(
+        "--general-only",
+        action="store_true",
+        help="Medir el aporte de las ramas especializadas por separado.",
+    )
     args = parser.parse_args()
-    for row in audit(args.cutoff, args.paths):
-        print(json.dumps(row, ensure_ascii=False))
+    from contextlib import ExitStack
+
+    with ExitStack() as stack:
+        if args.general_only:
+            stack.enter_context(patch("radar.castellano._application", return_value=None))
+            stack.enter_context(patch("radar.castellano._domain_context", lambda d, s, card: card))
+        for row in audit(args.cutoff, args.paths):
+            print(json.dumps(row, ensure_ascii=False))

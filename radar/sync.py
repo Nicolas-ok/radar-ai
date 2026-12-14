@@ -156,6 +156,27 @@ def synchronize(db: Archive, conf: Settings, now: datetime):
 def _run_sync(db, conf, now, pending):
     previous = db.health()
 
+    # All OpenAlex jobs run on the same single-worker executor.
+    cooldown = max(
+        (
+            int((parse_time(row["next"]) - now).total_seconds())
+            for key, row in previous.items()
+            if key in indexes.QUERY and row.get("rate_limited")
+        ),
+        default=0,
+    )
+
+    def fetch_channel(key, *args):
+        nonlocal cooldown
+        if key in indexes.QUERY and cooldown > 0:
+            raise feeds.FeedError("OpenAlex en pausa por límite de consultas", cooldown)
+        try:
+            return feeds.fetch(key, *args)
+        except feeds.FeedError as exc:
+            if key in indexes.QUERY and str(exc) == "HTTP 429":
+                cooldown = max(900, exc.retry_after)
+            raise
+
     jobs, updates, items = {}, {}, []
     with (
         ThreadPoolExecutor(max_workers=4) as pool,
@@ -174,11 +195,12 @@ def _run_sync(db, conf, now, pending):
             if key in indexes.QUERY:
                 worker = bibliography
             jobs[key] = worker.submit(
-                feeds.fetch, key, old.get("etag", ""), old.get("modified", ""), cached
+                fetch_channel, key, old.get("etag", ""), old.get("modified", ""), cached
             )
         for key, job in jobs.items():
             row = previous.get(key, {}).copy()
             row.pop("archive_note", None)
+            row.pop("rate_limited", None)
             row.update(attempt=stamp(now), unchanged=False)
             try:
                 batch = job.result()
@@ -186,6 +208,9 @@ def _run_sync(db, conf, now, pending):
                 # A broken parser or socket must not discard a sibling's valid response.
                 wait = max(900, getattr(exc, "retry_after", 0))
                 error = clean(str(exc))[:140] or type(exc).__name__
+                if key in indexes.QUERY and error == "HTTP 429":
+                    row["rate_limited"] = True
+                    error = "HTTP 429 · revisá tu cuota o OPENALEX_API_KEY"
                 row.update(ok=False, error=error, next=stamp(now + timedelta(seconds=wait)))
             else:
                 interval = timedelta(hours=feeds.SOURCES[key].hours)

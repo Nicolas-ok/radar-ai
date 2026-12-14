@@ -7,3 +7,5 @@ El lector mantiene el historial, los votos y las preferencias en una base local 
 El modo base no necesita modelos. Si habilitás inferencia local, los pasajes enviados al servicio configurado deben tratarse como datos externos. No actives servicios de terceros en ese puerto. El pegado delimitado se ignora en terminales compatibles. En otras, evitá pegar texto en el lector.
 
 Para reportar un problema, usá la opción privada de seguridad de GitHub si está habilitada o contactá al responsable del repositorio por un canal privado. Incluí versión, sistema, pasos mínimos y datos ficticios. No publiques bases, credenciales, historial ni enlaces con claves.
+
+La variable opcional `OPENALEX_API_KEY` se usa solo para consultar OpenAlex. No publiques variables de entorno ni registros HTTP que puedan incluir encabezados de autorización.

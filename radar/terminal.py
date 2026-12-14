@@ -263,7 +263,7 @@ class Session:
                 ):
                     empty = "No hay una edición disponible. Pulsá s para revisar los canales o r para consultar los pendientes."
                 elif not self.db.listing("week", self.now):
-                    empty = "Todavía no hay hallazgos listos para publicar. Pulsá s para ver las fuentes o Tab para explorar otras secciones."
+                    empty = "Todavía no hay hallazgos listos. Pulsá s para revisar las fuentes o probá radar demo al salir."
             if self.filter_index:
                 empty = (
                     "Ya leíste todas las noticias de esta sección."
@@ -517,7 +517,9 @@ class Session:
                 self.view = "evidence"
                 self.offset = 0
             elif k == "o":
-                if self.offline:
+                if self.demo:
+                    self.say("Fuente ficticia · pulsá e para leer el texto de ejemplo.")
+                elif self.offline:
                     self.say("Sin conexión · consultá el enlace en evidencia.")
                 elif self.card.decision.primary.url.startswith("https://"):
                     webbrowser.open(self.card.decision.primary.url)

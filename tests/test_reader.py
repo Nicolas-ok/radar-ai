@@ -64,6 +64,8 @@ class CLI(unittest.TestCase):
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
         termios.tcsetwinsize(slave, (24, 80))
+        self.env.pop("LINES", None)
+        self.env.pop("COLUMNS", None)
         before = termios.tcgetattr(slave)
         proc = subprocess.Popen(
             [sys.executable, "-m", "radar", "demo"],
@@ -80,7 +82,9 @@ class CLI(unittest.TestCase):
             self.assertTrue(select.select([master], [], [], 5)[0])
             while select.select([master], [], [], 0.04)[0]:
                 data += os.read(master, 16384)
-            return re.sub(r"\x1b\[[0-9;]*m", "", data.decode().split("\x1b[2J")[-1])
+            # A PTY can emit repeated carriage returns before LF. Only LF advances a row.
+            frame = data.decode().split("\x1b[2J")[-1].replace("\r", "")
+            return re.sub(r"\x1b\[[0-9;]*m", "", frame)
 
         start = screen()
         self.assertIn("DEMO", start)
@@ -107,7 +111,7 @@ class CLI(unittest.TestCase):
             ("-", "Voto irrelevante"),
             ("d", "Cambio deshecho"),
             ("e", "https://"),
-            ("b", "Interpretación"),
+            ("b", "Por qué importa"),
             ("b", "Leído"),
             ("?", "Atajos"),
         ]:

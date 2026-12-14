@@ -10,35 +10,32 @@ def entries(now: datetime) -> list[Item]:
         (
             "Red del Litoral",
             "lab",
-            "Una red neuronal anticipó crecidas con 6 horas de margen",
-            "El aviso pasó de 2 a 6 horas con la misma tasa de falsas alarmas. "
-            "Probamos una red neuronal para predecir crecidas en 38 estaciones fluviales "
-            "frente al método hidrológico anterior. Publicamos datos y protocolo. "
-            "No se evaluaron ríos de montaña.",
+            "Learning to sort parcels with a robotic arm",
+            "We evaluated a neural network for robotic manipulation in a simulated warehouse. "
+            "In simulations, task success rate increased from 46% to 78% compared with the baseline. "
+            "We tested both systems on 1200 sorting tasks. We did not evaluate physical robots.",
         ),
         (
             "Taller Sur",
             "preprint",
-            "Un robot separó vidrio sin frenar la cinta de reciclaje",
-            "Los errores de clasificación bajaron del 21% al 5% a igual velocidad. "
-            "Evaluamos un robot con visión por computadora en 3 plantas de reciclaje. "
-            "En una prueba ciega con 6400 botellas comparamos el sistema con el "
-            "clasificador óptico anterior. No probamos vidrio opaco.",
+            "Recognizing speech in crowded train stations",
+            "We evaluated a neural network for speech recognition on 3200 recordings. "
+            "In speech recognition, accuracy increased from 62% to 84% compared with the baseline. "
+            "Testing was limited to one language.",
         ),
         (
             "Grupo Horizonte",
             "journal",
-            "Un modelo de voz funcionó con 1 GB de memoria",
-            "El consumo de memoria cayó de 8 a 1 GB sin perder precisión. "
-            "En una prueba con 40 teléfonos, evaluamos una red neuronal para transcribir "
-            "voz frente al modelo anterior. Publicamos el código y el protocolo. "
-            "Solo se evaluó audio grabado en interiores.",
+            "Training image classifiers with fewer updates",
+            "We tested a deep learning model for image classification on two datasets. "
+            "The model reduced training time by 35% compared with the baseline. "
+            "We did not evaluate other hardware.",
         ),
         (
             "Boletín local",
             "news",
-            "Nuevos avisos de inundaciones",
-            "Un diario resume el trabajo de la red de estaciones fluviales.",
+            "Un robot para ordenar paquetes",
+            "Un diario resume el trabajo del almacén simulado.",
         ),
         (
             "Academia Central",

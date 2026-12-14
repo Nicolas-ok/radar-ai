@@ -44,7 +44,7 @@ def profile(db, options):
         lines += ["", "Un valor positivo da más prioridad al tema. Uno negativo la reduce."]
     lines += [
         "",
-        "Tus votos quedan en esta Mac. Los cambios se aplican a los próximos lugares libres.",
+        "Tus votos quedan en este equipo. Los cambios se aplican a los próximos lugares libres.",
     ]
     return lines
 
@@ -547,7 +547,7 @@ def _guide(width, styled):
                 body.append(_style(f"{key if not i else '':<14}", "1", styled) + line)
         body.append("")
     body.extend(
-        textwrap.wrap("Los votos quedan en esta Mac. NO_COLOR=1 desactiva el color.", width)
+        textwrap.wrap("Los votos quedan en este equipo. NO_COLOR=1 desactiva el color.", width)
     )
     return body
 

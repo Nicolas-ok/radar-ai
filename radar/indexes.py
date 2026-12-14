@@ -1,7 +1,8 @@
-"""Consultas bibliográficas públicas, sin credenciales ni datos del perfil."""
+"""Consultas bibliográficas públicas, con clave opcional para OpenAlex."""
 
 import hashlib
 import json
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -161,7 +162,12 @@ def pubmed(data):
 
 
 def download(url, deadline):
-    status, _, data = _get(url, {}, deadline, 8_000_000)
+    headers = {}
+    if url.startswith("https://api.openalex.org/"):
+        token = os.environ.get("OPENALEX_API_KEY", "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    status, _, data = _get(url, headers, deadline, 8_000_000)
     if status != 200:
         raise FeedError("Respuesta bibliográfica vacía")
     return data
@@ -188,6 +194,13 @@ def fetch(key, deadline):
                 time.sleep(delay)
                 data = download(url, deadline)
             return openalex(key, data)
+        except Exception as exc:
+            if os.environ.get("OPENALEX_API_KEY"):
+                # Keep credentials and response snippets out of health.
+                message = str(exc)
+                if not isinstance(exc, FeedError) or not re.fullmatch(r"HTTP [0-9]{3}", message):
+                    raise FeedError("Error de consulta a OpenAlex") from None
+            raise
         finally:
             time.sleep(3)  # Separar las consultas consecutivas al mismo índice.
     term = (

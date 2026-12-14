@@ -40,14 +40,17 @@ class Options:
 
 def notify():
     # Never interpolate published text into a script or expose private topics.
+    message = "Nuevo hallazgo afín en la edición semanal"
     if sys.platform == "darwin":
+        command = ["/usr/bin/osascript", "-e", f'display notification "{message}" with title "RADAR"']
+    elif sys.platform.startswith("linux"):
+        command = ["notify-send", "RADAR", message]
+    else:
+        command = None
+    if command:
         try:
             subprocess.run(
-                [
-                    "/usr/bin/osascript",
-                    "-e",
-                    'display notification "Nuevo hallazgo afín en la edición semanal" with title "RADAR"',
-                ],
+                command,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=2,

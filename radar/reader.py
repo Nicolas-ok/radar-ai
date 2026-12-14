@@ -523,7 +523,7 @@ def _empty(mode, header):
     if mode != "today":
         return "Todavía no hay fichas en esta vista."
     if any(s in header for s in ["Sin actualización", "Cobertura parcial", "Caché"]):
-        return "Sin fichas nuevas disponibles. Revisá radar stats."
+        return "Sin fichas nuevas disponibles. Revisá radar stats o probá radar demo."
     return "Ningún hallazgo superó el filtro en las fuentes revisadas"
 
 

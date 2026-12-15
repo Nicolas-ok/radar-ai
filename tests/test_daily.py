@@ -71,3 +71,45 @@ class Daily(unittest.TestCase):
                 batch = feeds.fetch("robot_report")
                 self.assertEqual(batch.items[0].url, url)
                 self.assertTrue(batch.warnings)
+
+    def test_metric_only_stays_in_archive_even_when_pinned(self):
+        from radar.archive import Archive
+        from tests.test_archive import NOW, ready_dataset
+
+        db = Archive(":memory:")
+        self.addCleanup(db.close)
+        db.ingest(ready_dataset()[:1], NOW)
+        for lang in ("en", "es"):
+            with using(lang):
+                pinned = db.listing("today", NOW, True)
+                self.assertTrue(pinned)
+                self.assertFalse(with_week(db, NOW, pinned, curated=True)[0])
+                self.assertTrue(db.listing("week", NOW))
+
+    def test_community_excerpt_needs_new_specific_information(self):
+        from radar.explore import _connected
+
+        title = "Open-source tool for warehouse inventory"
+        self.assertFalse(_connected(title, "It is an open-source tool for warehouse inventory."))
+        self.assertFalse(_connected(title, "We launched the company in late spring."))
+        self.assertTrue(_connected(title, "Warehouse staff scan inventory codes with a phone."))
+
+    def test_unclassified_recap_needs_stronger_interest(self):
+        from dataclasses import replace
+
+        now = datetime.now(UTC)
+        item = Item("1", "Example", "news", now, "", None,
+                    "Local testing tools for software teams",
+                    "The editor checks changes before publication.", feed="willison")
+        d = Decision(item, (item,), "weekly", (), (), item.text, 11, now)
+        card = Card("1", d, False, False, 0, False, now, "test")
+        db = Mock()
+        db.preferences.return_value = Preferences([])
+        with using("en"), patch("radar.explore.topics", return_value=()), patch(
+            "radar.discovery.score", return_value=56
+        ):
+            db.listing.return_value = [card]
+            self.assertTrue(with_week(db, now, [], curated=True)[0])
+            old = replace(d, published_at=now - timedelta(days=2))
+            db.listing.return_value = [replace(card, decision=old)]
+            self.assertFalse(with_week(db, now, [], curated=True)[0])

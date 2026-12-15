@@ -100,8 +100,8 @@ class Portada(unittest.TestCase):
         sample = dict(ok=True, valid=stamp(NOW), next=stamp(NOW + timedelta(hours=2)))
         self.db.ingest([], NOW, {"mit": sample, "arxiv": dict(sample, warnings=["duplicados"])})
         msg = edition_status(self.db, Settings(("mit", "arxiv")), NOW)
-        self.assertIn("2/2 canales", msg)
-        self.assertIn("1 con avisos", msg)
+        self.assertIn("2 canales", msg)
+        self.assertNotIn("avisos", msg)
         self.assertNotIn("parcial", msg)
 
     def test_no_false_repetition(self):
@@ -120,3 +120,13 @@ class Portada(unittest.TestCase):
             ),
             "El tiempo bajó un 20%",
         )
+
+    def test_news_columns(self):
+        c = self.ui.cards[0]
+        info = dict(news=True, title="Una herramienta", summary="Una idea")
+        for width in (80, 125):
+            view = cover([c], [info], "today", 0, 1, "RADAR", width, 36,
+                         False, "", "", True)
+            heading = next(line for line in view.splitlines() if "Hoy ·" in line)
+            self.assertIn("Fuente", heading)
+            self.assertNotIn("Prueba", heading)

@@ -1,10 +1,21 @@
 # RADAR
 
-RADAR es un lector de avances de inteligencia artificial para la terminal de macOS y Linux. Agrupa publicaciones sobre el mismo hallazgo, evalúa la evidencia y arma una portada de hasta diez noticias en castellano o inglés. Tus votos y lecturas quedan en un perfil local. El modo base funciona sin modelos ni servicios pagos.
+RADAR es un lector de noticias sobre inteligencia artificial, robótica y herramientas de desarrollo para la terminal de macOS y Linux. Agrupa publicaciones sobre el mismo hallazgo, evalúa la evidencia y arma una portada de hasta diez noticias en castellano o inglés. Tus votos y lecturas quedan en un perfil local. El modo base funciona sin modelos ni servicios pagos.
 
-[English guide](README.md) · [Seguridad](SECURITY.md) · [Cómo se elige una noticia](flujo-portada.svg) · [Arquitectura](ARCHITECTURE.md) · [Resultados y límites](VALIDATION.md) · [Auditoría 2.9](docs/evaluation.md)
+[English guide](README.md) · [Seguridad](SECURITY.md) · [Cómo se elige una noticia](flujo-portada.svg) · [Arquitectura](ARCHITECTURE.md) · [Resultados y límites](VALIDATION.md) · [Evaluación editorial](docs/editorial-english.md) · [Cómo contribuir](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
 
-![Portada real de RADAR con nueve historias de la semana](docs/pliego.png)
+![Portada de RADAR en castellano con una noticia de Xataka sobre Gemini Agent](docs/pliego.png)
+
+*15 de diciembre de 2026 · Captura de la salida de RADAR. La portada puede quedar corta si pocas noticias superan el filtro en el idioma elegido.*
+
+<details>
+<summary>Ver la misma edición en inglés y en una terminal de 80 columnas</summary>
+
+![Dos noticias del día y cuatro de la semana en inglés](docs/pliego-en.png)
+
+![Vista compacta de 80 × 24 con la fuente de cada noticia](docs/pliego-compact.png)
+
+</details>
 
 ## Primera lectura
 
@@ -46,11 +57,11 @@ Para guardar la preferencia, poné `language = "es"`, `"en"` o `"auto"` en la se
 
 ## Pliego · portada interactiva
 
-Con ↑ y ↓ recorrés el índice sin marcar lecturas. **Tema** identifica el área y **Prueba** el tipo de evaluación documentada. Un guion indica información insuficiente o ambigua. Las columnas se ocultan por debajo de 75 columnas de terminal. La vista previa muestra hallazgo, límite y fuente cuando están disponibles. La publicación original aparece en gris en terminales amplias. Enter abre el contexto y la aplicación posible. En evidencia se conservan las cifras originales.
+Con ↑ y ↓ recorrés el índice sin marcar lecturas. En las portadas con noticias, **Fuente** identifica al medio. En las portadas solo de investigaciones, **Prueba** indica el tipo de evaluación. En terminales amplias también se muestra el tema. Enter abre la ficha y `e` muestra la evidencia original.
 
 Pulsá `/` para buscar por título original, fuente, titular o resumen en la lista actual, sin distinguir mayúsculas ni tildes. Enter aplica, Esc cancela y `b` quita la búsqueda. No traduce las consultas. La búsqueda se combina con el filtro `f`.
 
-El encabezado cuenta canales que respondieron y cuántos informaron avisos. Puede haber entradas duplicadas, incompletas o recortadas. Pulsá `s` para ver los motivos. Si falla una sincronización completa, se conserva el diagnóstico local durante la espera de 15 minutos y hasta la siguiente consulta exitosa.
+El encabezado cuenta los canales que respondieron. Si alguno falla, muestra la proporción disponible. Puede haber entradas duplicadas, incompletas o recortadas. Pulsá `s` para ver los motivos. Si falla una sincronización completa, se conserva el diagnóstico local durante la espera de 15 minutos y hasta la siguiente consulta exitosa.
 
 Enter abre la ficha y marca la lectura. Desde la lista podés pulsar `e` para ver el respaldo sin marcar lectura. `Esc` o `b` vuelve al punto anterior. Tab abre el índice de secciones. Elegí con las flechas y Enter o pulsá un número. Con `?` consultás las teclas y las marcas de estado. Usá `NO_COLOR=1 radar` para leer sin estilos. Al redirigir la salida, RADAR conserva la vista de texto plano.
 
@@ -62,7 +73,7 @@ Enter abre la ficha y marca la lectura. Desde la lista podés pulsar `e` para ve
 
 En preferencias, `a` alterna los avisos, `r` la actualización automática y `c` el título original en la vista previa amplia. Se guardan en `lector.json` dentro del perfil. En demo son temporales. Los pesos de tus temas reflejan tus votos.
 
-En portada, `r` consulta las fuentes pendientes. Con actualización automática, el lector comprueba los vencimientos cada minuto mientras está abierto. Respeta los intervalos por fuente y mantiene las posiciones fijas. En modo base completa vacantes al actualizar. Con modelo local, volvé a entrar a Hoy para asignar vacantes. Al cambiar el día, Tab y 1 abre la nueva edición.
+En portada, `r` consulta las fuentes pendientes. Con actualización automática, el lector comprueba los vencimientos cada minuto mientras está abierto. Respeta los intervalos por fuente y puede reordenar la selección provisional al recibir noticias. Con modelo local, volvé a entrar a Hoy para asignar vacantes. Al cambiar el día, Tab y 1 abre la nueva edición.
 
 Los avisos vienen apagados. Con el lector abierto y conectado, un hallazgo nuevo entre los tres primeros candidatos con afinidad positiva y al menos 15 puntos editoriales activa un aviso en pantalla y solicita una notificación local de macOS o de Linux mediante `notify-send`. Si el comando falla, se intenta emitir un aviso sonoro en la terminal. La entrega depende de los permisos del sistema. La notificación no incluye el tema ni el título. No se instala ningún servicio.
 

@@ -18,7 +18,7 @@ from .explore import FILTERS, explain, filtered, with_week
 from .i18n import MONTHS_EN, WEEKDAYS_EN, english, label, tr
 from .live import Refresh
 from .reader import _empty, _title
-from .sync import MONTHS, edition_status, local_time, source_summary
+from .sync import MONTHS, due, edition_status, local_time, source_summary
 
 
 class Paste:
@@ -118,7 +118,7 @@ class Session:
             self.cards = self.db.listing(self.mode, self.now, pin=self.mode == "today")
         self.recap = set()
         if self.mode == "today" and not self.demo:
-            self.cards, self.recap = with_week(self.db, self.now, self.cards)
+            self.cards, self.recap = with_week(self.db, self.now, self.cards, curated=self.conf.curated)
         self.all_cards = self.cards
         self.apply_filter()
 
@@ -246,6 +246,12 @@ class Session:
                 else (tr("Sin conexión · ", "Offline · ") if self.offline else "")
                 + edition_status(self.db, self.conf, self.now)
             )
+            if (
+                self.mode == "today" and not self.offline and not self.demo
+                and not self.refresh.options.auto and self.refresh.task is None
+                and due(self.db, self.conf, self.now)
+            ):
+                header += tr(" · r actualizar", " · r refresh")
             if self.mode == "today" and self.edition_day != local_day(self.now):
                 header = (
                     f"Edition for {self.edition_day} · Tab → 1 for today"

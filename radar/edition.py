@@ -224,6 +224,12 @@ def _paragraph(text, width):
 
 def _anchor(card, info, index, total, width, styled):
     position = f"{index + 1:02} / {total:02}"
+    if info.get("news") and card.decision.published_at:
+        from .sync import local_time
+
+        day = local_time(card.decision.published_at).split(" · ")[0]
+        title = " · ".join([clean(card.decision.primary.source), day, _label(card)])
+        return pair(title, position, width, styled, "38;5;250", "1;33")
     original = clean(card.decision.primary.title)
     title = clip(original, width - len(position) - 6) if original != _headline(card, info) else ""
     return pair(title, position, width, styled, "38;5;249", "1;33")
@@ -242,7 +248,7 @@ def _columns(fields, width, styled):
             caption = label if not i else ""
             lines.append(
                 _style(
-                    f"{caption:<16}", "1;33" if label in ("Hallazgo", "Finding") else "0", styled
+                    f"{caption:<16}", "1;33" if label in ("Hallazgo", "Finding", "En breve", "In brief") else "0", styled
                 )
                 + "    "
                 + _style(line, "1" if label in ("Hallazgo", "Finding") else "0", styled)
@@ -281,6 +287,8 @@ def cover(
     if date and wide:
         status = status.replace(" ".join(date.split()[1:3]).rstrip(",") + " · ", "")
     status = re.sub(r"(\d\d:\d\d) (?!·)", r"\1 · ", status)
+    if updating and mode == "today" and group:
+        status = tr("Actualizando la edición…", "Refreshing your edition…")
     if not wide:
         status = (
             status.replace(tr("Actualizado ", "Updated "), "")
@@ -313,10 +321,9 @@ def cover(
         )
         if weekly and not daily:
             section = f"This week · {weekly}" if english() else f"De la semana · {weekly}"
-            if not updating:
-                section += tr(" · sin novedades hoy", " · nothing new today")
+
         if updating:
-            section += tr(" · actualizando", " · updating")
+            section += tr(" · selección provisional", " · provisional selection")
     if label:
         section += " · " + label
     elif group and all(c.read for c in group):
@@ -330,14 +337,23 @@ def cover(
     boundary = next((n for n, c in enumerate(group) if c.key in recap), None)
     split = boundary is not None and weekly != total
     columns = width >= 74 and bool(group)
-    topic_width = 16 if width >= 96 else 12
-    title_width = width - gutter - (topic_width + 17 if columns else 0)
+    news = any(b and b.get("news") for b in briefs)
+    topic_width = (12 if width >= 100 else 0) if news else (16 if width >= 96 else 12)
+    last_width = 16 if news else 11
+    metadata = last_width + 3 + (topic_width + 3 if topic_width else 0)
+    title_width = width - gutter - (metadata if columns else 0)
+
+    def metadata_line(topic, value):
+        left = "   " + _cell(topic, topic_width) if topic_width else ""
+        return left + "   " + _cell(value, last_width)
 
     def heading(name, first=True):
         label_width = title_width if first else width - gutter
         line = " " * gutter + _cell(name, max(1, label_width))
         if first and columns:
-            line += "   " + _cell(tr("Tema", "Topic"), topic_width) + tr("   Prueba", "   Test")
+            line += metadata_line(
+                tr("Tema", "Topic"), tr("Fuente", "Source") if news else tr("Prueba", "Test")
+            )
         lines.append(_style(line.rstrip(), "1", styled))
 
     if boundary != 0 or not split:
@@ -360,11 +376,10 @@ def cover(
         title = _cell(_headline(card, brief), title_width)
         right = ""
         if columns:
-            right = (
-                "   "
-                + _cell(translated(_topic(card.decision.primary)), topic_width)
-                + "   "
-                + _cell(translated(_proof(card.decision)), 11)
+            item = card.decision.primary
+            right = metadata_line(
+                translated(_topic(item)),
+                clean(item.source) if news else translated(_proof(card.decision)),
             )
         if active:
             line = prefix + (mark or " ") + gap + title + right
@@ -418,14 +433,15 @@ def cover(
             tail = " · ".join([kind, *flags])
             available = body - cells(tail) - 3
             meta = clip(src, available) + " · " + tail if available >= 6 else tail
-        if spacious and context:
+        anchored = spacious and context
+        if anchored:
             if rows >= 37:
                 lines.append("")
             lines.append(_anchor(card, info, idx, total, width, styled))
         room = max(1, rows - len(lines) - 2)
         fields = [
             (
-                tr("Extracto", "Excerpt")
+                tr("En breve", "In brief")
                 if info.get("news")
                 else tr("Hallazgo", "Finding")
                 if not info.get("purpose_only")
@@ -433,7 +449,9 @@ def cover(
                 text,
             ),
             (tr("Límite", "Limit"), caution),
-            (tr("Fuente", "Source"), meta),
+            (tr("Estado", "Status"), " · ".join(flags))
+            if anchored and info.get("news") and d.published_at
+            else (tr("Fuente", "Source"), meta),
         ]
         expanded = _columns(fields, width, styled) if spacious else []
         if expanded and len(expanded) <= room:

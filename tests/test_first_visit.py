@@ -105,3 +105,15 @@ class FirstVisit(unittest.TestCase):
         frame = ui.frame(130, 42)
         self.assertNotIn("sin novedades hoy", frame)
         self.assertIn("actualizando", frame.lower())
+
+    def test_cached_week_does_not_claim_no_news(self):
+        ui = self.session()
+        ui.recap = {c.key for c in ui.cards}
+        self.assertNotIn("sin novedades hoy", ui.frame(130, 42))
+
+    def test_manual_refresh_hint_when_due(self):
+        from radar.live import Options
+
+        ui = Session(self.db, self.conf, "today", NOW, False, False)
+        ui.refresh.options = Options(auto=False)
+        self.assertIn("r actualizar", ui.frame(145, 47))

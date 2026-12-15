@@ -1,12 +1,27 @@
 # RADAR
 
-[Leer en castellano](README.es.md) · [Tests](https://github.com/Nicolas-ok/radar-ai/actions/workflows/ci.yml) · [Editorial evaluation](docs/evaluation.md)
+[Español](README.es.md) · [Releases](https://github.com/Nicolas-ok/radar-ai/releases) · [Tests](https://github.com/Nicolas-ok/radar-ai/actions/workflows/ci.yml?query=branch%3Amain) · [Contributing](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
 
-**An English and Spanish terminal reader for AI research.** Browse a short edition, read what changed and press `e` to check the source passage. Original passages stay in the language of the paper.
+**A short daily briefing on AI, robotics and developer tools, right in your terminal.** Scan up to ten stories, check the original evidence and vote on what you want to see more often. Your preferences stay on your machine.
 
-![RADAR showing nine research findings from the week and the limits of a steel design study](docs/pliego-en.png)
+Runs on macOS and Linux with Python 3.11+. The default reader needs no API key, model download or subscription.
 
-*An actual weekly edition reopened offline. Ten of thirteen channels responded. No new finding qualified that day.*
+![RADAR in English with six stories and a preview of warehouse robots unloading trailers](docs/pliego-en.png)
+
+*December 15, 2026 · Two new stories and four from the week. Captured from RADAR’s terminal output at 116 × 35. Your selection depends on the feeds, language and votes.*
+
+<details>
+<summary>See the compact layout and Spanish edition</summary>
+
+At 80 × 24, the source stays visible and the topic column gives way to the headline.
+
+![Compact English edition with a preview of a community project for 3D scans](docs/pliego-compact.png)
+
+The Spanish edition uses the same profile. Article availability varies by language.
+
+![Spanish edition showing one article about Gemini Agent from Xataka](docs/pliego.png)
+
+</details>
 
 ## Try it
 
@@ -54,17 +69,25 @@ RADAR uses Spanish for Spanish locales and English otherwise. It checks the firs
 
 To save a preference, set `language = "en"`, `"es"` or `"auto"` under `[preferences]` in `~/.radar/config.toml` (or `$RADAR_HOME/config.toml`). The command line overrides `RADAR_LANG`, which overrides the file. Both languages share the same votes, saved stories and reading history. No translation service is required.
 
-## Discovery in 4.0
+## How stories earn a place
+
+RADAR can leave space empty. A number without a clear application or a community link without a useful excerpt can stay in the weekly archive. Press `Tab` to browse it. With automatic refresh on, you can read a provisional selection while slower sources finish. Press `s` for channel details.
+
+English excerpts can include a neighboring sentence to explain what changed, quantify a result or preserve a caveat. The [editorial experiment](docs/editorial-english.md) documents the limits of this approach. Press `e` to compare a story with the source text.
+
+### Sources
 
 Hacker News and Show HN (through Algolia), GitHub Changelog, Hugging Face, NVIDIA Developer and TechCrunch AI join the existing feeds. Disable individual channels under `[sources]` using `hacker_news`, `show_hn`, `github_log`, `hugging_face`, `nvidia_dev` or `tech_ai` set to `false`. Community links open the discussion. RADAR does not fetch sites submitted by users.
 
 The home view ranks approved research alongside tools, capabilities, applications and discoveries. Initial weights are personal affinity (30), practical use (20), recency (20), estimated impact (15), evidence or source type (10) and community interest (5). These are local heuristics, not quality measurements. A separate pass considers prior reading, votes, repeated topics, publishers and overlapping titles. The front page selects news in the chosen language using feed metadata. Research summaries follow the interface language. The weekly archive keeps original articles in both languages. An announcement or a community post is not evidence that RADAR tested a product.
 
-## A first edition
+### Updates
 
-On first launch, the interactive reader can show reviewed news while slower sources finish. Ranking favors the last 48 hours, unread stories and topics you voted for, with up to two articles per news outlet. If The Robot Report returns HTTP 403, RADAR requests its public RSS copy from Feedly and shows a source notice. Only the public feed URL is sent, never your profile. Disable feeds individually under `[sources]` with `xataka_ai`, `xataka_robots`, `robot_report` or `willison` set to `false`.
+Ranking favors the last 48 hours, unread stories and topics you voted for, with up to two articles per news outlet. If The Robot Report returns HTTP 403, RADAR requests its public RSS copy from Feedly and shows a source notice. Only the public feed URL is sent, never your profile. Disable feeds individually under `[sources]` with `xataka_ai`, `xataka_robots`, `robot_report` or `willison` set to `false`.
 
 RADAR checks 23 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
+
+## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
@@ -73,6 +96,7 @@ RADAR checks 23 public channels, groups reports about the same work and selects 
 | + / − | Vote to influence future selections |
 | g / Tab | Save a story / browse sections |
 | / | Search the current list, including original titles |
+| s / r | Check channel status / refresh due sources |
 | ? / q | Show shortcuts / quit |
 
 `radar --offline` reads the local archive. `radar stats` shows coverage and voting history. Pipe `radar --offline` to another command for plain text. Set `NO_COLOR=1` to disable color.

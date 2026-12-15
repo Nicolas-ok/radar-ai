@@ -8,11 +8,27 @@ from .sync import local_time
 FILTERS = ("Todas", "Sin leer", "Con afinidad", "Otros temas")
 
 
-def with_week(db, now, edition):
+def _connected(title, summary):
+    """A discussion excerpt must add detail about the advertised project."""
+    import re
+
+    from .core import fold
+
+    def terms(text):
+        return set(re.findall(r"\b[\w-]{4,}\b", fold(text))) - {
+            "with", "that", "this", "from", "your", "have", "into", "they", "their",
+            "para", "como", "este", "esta", "sobre", "entre",
+        }
+
+    subject, detail = terms(title), terms(summary)
+    return len(subject & detail) >= 2 and len(detail - subject) >= 3
+
+
+def with_week(db, now, edition, *, curated=False):
     from collections import Counter
 
     from .archive import local_day
-    from .castellano import publishable
+    from .castellano import edition_brief, publishable
     from .discovery import article, section, similar
     from .discovery import score as relevance
     from .feeds import COMMUNITY, SOURCES
@@ -43,6 +59,20 @@ def with_week(db, now, edition):
             original = (source.language if source else "") or "en"
             if original != ("en" if english() else "es"):
                 continue
+            if curated:
+                story = edition_brief(d) or {}
+                title = story.get("headline") or story.get("title", "")
+                summary = story.get("summary", "")
+                if not summary or summary.startswith(title.rstrip(".!?")):
+                    continue
+                if d.primary.feed in COMMUNITY:
+                    if d.passage == d.primary.title or not _connected(title, summary):
+                        continue
+        elif curated:
+            story = edition_brief(d) or {}
+            # A measurement template alone cannot name the application.
+            if story.get("family") and not story.get("headline"):
+                continue
         age = (now - d.published_at).total_seconds() / 3600
         boost, _ = prefs.adjust(card)
         score = relevance(card, age, boost, interest.get(d.primary.url, 0))
@@ -50,13 +80,21 @@ def with_week(db, now, edition):
             score += 3
         if card.vote:
             score -= 14
-        if card.key not in pinned and score < 30:
+        # Older recommendations must earn space even when slots are empty.
+        if not curated and card.key not in pinned and score < 30:
             continue
         current = local_day(d.published_at) == local_day(now)
-        pool.append((card, score, next(iter(topics(d.primary)), None), current))
+        theme = next(iter(topics(d.primary)), None)
+        # Give unfamiliar subjects a chance today, but require stronger
+        # evidence of relevance to bring them back later in the week.
+        if curated and not current and not theme and boost <= 0:
+            score -= 10
+        pool.append((card, score, theme, current))
 
     if (
-        len(edition) == DAILY_LIMIT
+        not curated
+        and len(edition) == DAILY_LIMIT
+        and pinned.issubset({c.key for c, *_ in pool})
         and not any(article(c.decision) for c in edition)
         and all(not c.read and c.vote >= 0 for c in edition)
     ):
@@ -90,6 +128,10 @@ def with_week(db, now, edition):
         entry = max(pool, key=priority)
         pool.remove(entry)
         card, _, theme, current = entry
+        if curated and card.decision.status != "withdrawn":
+            # Compare marginal value after diversity and familiarity penalties.
+            if priority(entry)[2] < (50 if current else 55):
+                continue
         item = card.decision.primary
         if article(card.decision):
             if counts[item.source] >= 2 or any(similar(item.title, other) for other in headlines):

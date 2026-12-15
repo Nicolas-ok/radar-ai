@@ -15,7 +15,7 @@ _REFERENCE = re.compile(
     re.I,
 )
 _JUNK = re.compile(
-    r"(^|\s)(?:https?://|www\.|[{}<>]|\w+@\w+)|appeared first on|\b(?:subscribe|newsletter|cookie policy|sponsored|all rights reserved|read more|click here|sign up|photo by|image credit|the post .+ appeared)\b",
+    r"(^|\s)(?:https?://|www\.|[{}<>]|\w+@\w+)|appeared first on|\b(?:subscribe|newsletter|cookie policy|sponsored|all rights reserved|read more|click here|sign up|photo by|(?:photo |image )?credit(?=:)|image credit|the post .+ appeared)\b",
     re.I,
 )
 _BOUND = re.compile(
@@ -91,6 +91,98 @@ def _quality(sentence, anchors, frequency, count, index):
     )
 
 
+def _continues(left, right):
+    """Prefer connected sentences to adjacency alone."""
+    return bool(_REFERENCE.search(right) or _BOUND.search(right) or terms(left) & terms(right))
+
+
+def context_window(item, info):
+    """Keep the chosen fact. Expand a single literal span only where it needs context."""
+    current = info["summary"]
+    if current not in info["evidence"] or not usable(current):
+        return
+    lines = spans(item.text)
+    idx = next((i for i, s in enumerate(lines) if s.text == current), None)
+    if idx is None or len(current) >= 280 or _REVERSAL.search(item.text[:1200]):
+        return
+    anchors = terms(info["title"])
+    keys = terms(current)
+    if not anchors or not keys:
+        return
+
+    def join(a, b):
+        pair = item.text[a.offset : b.offset + len(b.text)]
+        if len(pair) <= 320 and usable(pair):
+            info.update(summary=pair, evidence=[item.title, pair])
+
+    # A definite subject or a demonstrative can refer back to an unnamed
+    # discovery. A preceding sentence can also carry scope missing in the lead.
+    if idx:
+        previous = lines[idx - 1]
+        before = previous.text
+        missing = terms(before) - keys
+        reference = _REFERENCE.search(current) or re.search(r"\b(?:these|those)\b", current, re.I)
+        definite = (
+            current.startswith("The ")
+            and not terms(current.split()[1]) & anchors
+            and not current.split()[1][0].isupper()
+        )
+        scoped = _qualification(before) and len(terms(before) & anchors) >= 2
+        if (
+            usable(before)
+            and not _REFERENCE.search(before)
+            and not re.search(r"\b(?:these|those|their|them|its)\b", before, re.I)
+            and not re.match(r"It (?:took|takes|seems) ", current)
+            and not _PREAMBLE.search(before)
+            and len(missing) >= 3
+            and (reference or definite or scoped)
+            and not (
+                definite
+                and len(keys & anchors) >= 3
+                and not scoped
+                and not re.search(r"\b(?:could|may|might)\b", current)
+            )
+            and (
+                terms(before) & (anchors | keys)
+                or (idx == 1 and (reference or re.search(r"\b(?:could|may|might)\b", current)))
+            )
+        ):
+            join(previous, lines[idx])
+            if info["summary"] != current:
+                return
+
+    # Expand a headline echo or keep a linked measurement with its subject.
+    if idx + 1 >= len(lines):
+        return
+    following = lines[idx + 1]
+    detail = following.text
+    # An ad embedded in an article can have internally consistent numbers
+    # yet share no specific subject with the headline.
+    # A recurring series label before a colon is insufficient evidence.
+    subject = terms(info["title"].split(": ", 1)[-1])
+    shared = (keys | terms(detail)) & subject
+    if len(shared) < 2:
+        return
+    if re.search(r"\b(?:[Ww]e|[Oo]ur|us|I|[Mm]y)\b", detail):
+        return
+    linked = terms(detail) & keys
+    echo = len(keys - anchors) <= max(3, len(keys) // 3)
+    measured = (
+        bool(re.search(r"(?<![\w.])(?!(?:19|20)\d{2}\b)\d+(?:[.,]\d+)?(?:%|\b)", detail))
+        and (len(linked) >= 2 or linked & anchors or _REFERENCE.search(detail))
+        and not re.search(r"\d", current)
+    )
+    if (
+        (echo or measured)
+        and usable(detail)
+        and _continues(current, detail)
+        and not _PREAMBLE.search(detail)
+        and len(terms(detail) - (keys | anchors)) >= 3
+        and not detail.startswith(('"', "“"))
+    ):
+        join(lines[idx], following)
+
+
 def select(title, text):
     lines = spans(text)
     anchors = terms(title)
@@ -117,7 +209,16 @@ def select(title, text):
             if needed or (
                 len(adjacent) <= 260
                 and usable(following.text)
-                and (_REFERENCE.search(following.text) or len(s) < 68)
+                and (
+                    _REFERENCE.search(following.text)
+                    or (
+                        len(s) < 68
+                        and (
+                            not (terms(s) & anchors) - {"every", "each", "any"}
+                            or _continues(s, following.text)
+                        )
+                    )
+                )
             ):
                 end = following.offset + len(following.text)
         candidates.append((value, -i, text[line.offset : end]))
@@ -173,6 +274,19 @@ def refine(item, info):
     chosen = select(item.title, item.text)
     if not chosen or chosen == current or _PREAMBLE.search(chosen) or _REFERENCE.search(chosen):
         return
+    if current.endswith(chosen) and current in item.text:
+        prefix = current.removesuffix(chosen).strip()
+        # A caption or a redundant preface can be removed, but never a scope
+        # condition, an attribution required by the title or a measurement.
+        if (
+            not _BOUND.search(prefix)
+            and not re.search(r"\d", prefix)
+            and not (names(prefix) & names(item.title)) - names(chosen)
+            and (_JUNK.search(prefix) or not terms(prefix) & (terms(item.title) - terms(chosen)))
+            and len(terms(chosen) & terms(item.title)) >= 2
+        ):
+            info.update(summary=chosen, evidence=[item.title, chosen])
+            return
     if current in item.text and current not in chosen:
         if (len(current) > 225 and len(chosen) > len(current) - 35) or re.search(
             r"\b(?:any such|these|those|they|their|them)\b", chosen.split(". ")[0], re.I

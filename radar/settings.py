@@ -72,6 +72,13 @@ class Settings:
     language: str = "auto"
 
     @property
+    def curated(self):
+        # Research-only profiles retain their dedicated findings list.
+        from .feeds import DIGEST
+
+        return any(k in DIGEST for k in self.active)
+
+    @property
     def policy(self):
         if not self.model or self.mode == "base":
             return "base"

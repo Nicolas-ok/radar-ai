@@ -135,3 +135,22 @@ class NewsEnglish(unittest.TestCase):
     def test_compound_adjective_is_not_an_instruction(self):
         title = "Finch – Open-source editor for short videos"
         self.assertEqual(story(title, feed="show_hn")["title"], title)
+
+class PlainOperations(unittest.TestCase):
+    def test_two_tasks_and_original_proof(self):
+        title = "Warehouse robots do two jobs at one site"
+        text = "At North Yard, identical mobile manipulators are handling both truck unloading and palletization."
+        result = story(title, text)
+        self.assertEqual(result["headline"], "Robots unload trucks and stack goods on pallets at North Yard")
+        self.assertIn("unload trucks", result["summary"])
+        self.assertIn("stack goods on pallets", result["summary"])
+        self.assertIn(text, result["evidence"])
+        for caveat in (" in simulation only.", "—but only in trials.", " at reduced speed."):
+            limited = text[:-1] + caveat
+            self.assertEqual(story(title, limited)["summary"], limited)
+
+    def test_other_tasks_keep_location_and_no_claim_of_speed(self):
+        text = "At East Depot, robots perform both package sorting and container loading."
+        result = story("A depot puts robots to work", text)
+        self.assertEqual(result["headline"], "Robots sort packages and load containers at East Depot")
+        self.assertEqual(result["evidence"][-1], text)

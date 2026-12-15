@@ -1,5 +1,8 @@
 name: RADAR
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -10,7 +13,7 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         python: ["3.11", "3.14"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,7 +32,8 @@ jobs:
           cd "$work"
           export RADAR_HOME="$work/profile"
           radar="$work/env/bin/radar"
-          "$radar" --version | grep -F '4.0.0'
+          version=$("$work/env/bin/python" -c 'from importlib.metadata import version; print(version("radar-lector"))')
+          "$radar" --version | grep -F "RADAR $version ·"
           "$radar" --lang en demo
           "$radar" --lang es demo
           "$radar" --offline

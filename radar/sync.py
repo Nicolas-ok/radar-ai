@@ -69,16 +69,10 @@ def edition_status(db, conf, now):
         if latest.date() == now.astimezone(BA).date()
         else local_time(latest)
     )
-    status = tr("En caché", "Cached") if due(db, conf, now) else tr("Actualizado", "Updated")
-    notes = sum(bool(s.get("warnings") or s.get("archive_note")) for s in valid)
-    suffix = (
-        (f" · {notes} with notices" if english() else f" · {notes} con avisos") if notes else ""
-    )
-    return (
-        f"{status} {when} · {len(valid)}/{len(channels)} channels{suffix}"
-        if english()
-        else f"{status} {when} · {len(valid)}/{len(channels)} canales{suffix}"
-    )
+    status = tr("Última consulta", "Last sync") if due(db, conf, now) else tr("Actualizado", "Updated")
+    count = str(len(valid)) if len(valid) == len(channels) else f"{len(valid)}/{len(channels)}"
+    unit = tr("canal", "channel") if count == "1" else tr("canales", "channels")
+    return f"{status} {when} · {count} {unit}"
 
 
 def health_lines(db, conf):
@@ -279,10 +273,10 @@ def _run_sync(db, conf, now, pending):
                 db.ingest(items, now, updates)
                 items = []
     db.ingest(items, now, updates)
-    _recover(db, now, updates)
+    _recover(db, now, updates, curated=conf.curated)
 
 
-def _recover(db, now, updates):
+def _recover(db, now, updates, *, curated=False):
     """Complemento acotado. Un fallo no invalida los RSS ya guardados."""
     from .core import DAILY_LIMIT
     from .explore import with_week
@@ -291,7 +285,7 @@ def _recover(db, now, updates):
         row = updates.get(key)
         if not row or not row["ok"] or (row["total"] and not db.has_data(key)):
             continue
-        edition, _ = with_week(db, now, db.listing("today", now))
+        edition, _ = with_week(db, now, db.listing("today", now), curated=curated)
         if len(edition) >= DAILY_LIMIT:
             break
         # Keep a single request in flight, including the preceding RSS poll.

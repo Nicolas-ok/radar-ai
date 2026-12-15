@@ -218,6 +218,46 @@ def _lead(item, info, lines):
         info.update(summary=best, evidence=[item.title, best])
 
 
+def _operations(info):
+    """Turn paired warehouse tasks into verbs without implying a productivity gain."""
+    quote = info["summary"]
+    if quote not in info["evidence"] or _CAUTION.search(quote):
+        return
+    match = re.fullmatch(
+        r"(At [^,.;:—]{2,55}, )?(identical |Identical )?"
+        r"(mobile manipulators|robots|robotic arms) (?:are handling|perform|handle) both "
+        r"([a-z ]+) and ([a-z ]+)(?:—(?:delivering|creating|offering) a "
+        r"(?:flexible|versatile|scalable) [a-z ]{2,32})?\.",
+        quote,
+    )
+    if not match:
+        return
+
+    def action(task):
+        loading = re.fullmatch(r"(truck|trailer|container|pallet) (loading|unloading)", task)
+        if loading:
+            verb = "load" if loading[2] == "loading" else "unload"
+            return f"{verb} {loading[1]}s"
+        return {
+            "palletization": "stack goods on pallets",
+            "depalletization": "remove goods from pallets",
+            "order picking": "pick items for orders",
+            "package sorting": "sort packages",
+        }.get(task)
+
+    first, second = action(match[4]), action(match[5])
+    if first and second:
+        subject = "mobile robots with arms" if match[3] == "mobile manipulators" else match[3]
+        sentence = f"{match[1] or ''}{(match[2] or '').lower()}{subject} {first} and {second}."
+        info["summary"] = sentence[0].upper() + sentence[1:]
+        if match[1] and re.search(r"\brobots\b", info["title"], re.I):
+            place = match[1][3:-2]
+            place = re.sub(r"[’']s (?:facility|warehouse|plant)$", "", place)
+            headline = f"Robots {first} and {second} at {place}"
+            if len(headline) <= 72:
+                info["title"] = info["headline"] = headline
+
+
 def edit(item, info):
     title = info["title"]
     info["title"] = info["headline"] = _project(title)
@@ -231,6 +271,7 @@ def edit(item, info):
         return info
     if extract._REVERSAL.search(item.text[:1200]) or _CAUTION.search(title):
         extract.refine(item, info)
+        extract.context_window(item, info)
         return extract.guard(item, info)
     lines = _sentences(item.text)
     result = _example(lines) or _rollout(lines) or _software(title, lines)
@@ -259,4 +300,6 @@ def edit(item, info):
         _lead(item, info, lines)
         extract.refine(item, info)
         extract.headline(item, info)
+        _operations(info)
+    extract.context_window(item, info)
     return extract.guard(item, info)

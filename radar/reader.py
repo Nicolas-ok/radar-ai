@@ -724,7 +724,7 @@ def show(db, conf, mode, now, interactive, offline, demo):
     if mode == "today" and not demo:
         from .explore import with_week
 
-        cards, recap = with_week(db, now, cards)
+        cards, recap = with_week(db, now, cards, curated=conf.curated)
     header = (
         tr("RADAR    DEMO · datos ficticios    ", "RADAR    DEMO · fictional data    ")
         + local_time(now)

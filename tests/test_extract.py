@@ -199,3 +199,80 @@ class EvidenceFirst(unittest.TestCase):
             info,
         )
         self.assertEqual(info["summary"], q)
+
+
+class ContextWindows(unittest.TestCase):
+    def test_restore_missing_subject_from_neighbor(self):
+        first = "A ceramic membrane removes salt from water without a pump."
+        second = "The technique could supply drinking water to remote islands."
+        info = story("Drinking water for remote islands", first + " " + second)
+        self.assertEqual(info["summary"], first + " " + second)
+        self.assertIn(first, " ".join(info["evidence"]))
+
+    def test_pair_headline_echo_with_detail(self):
+        first = "A portable camera tracks butterflies in gardens."
+        detail = "The camera records wing patterns without trapping the insects."
+        info = story("Portable camera tracks butterflies in gardens", first + " " + detail)
+        self.assertIn(detail, info["summary"])
+
+    def test_unrelated_and_incomplete_details(self):
+        first = "A portable camera tracks butterflies in gardens."
+        for tail in ("A submarine maps coral reefs on the ocean floor.", "The camera records"):
+            info = story("Portable camera tracks butterflies in gardens", first + " " + tail)
+            self.assertNotIn(tail, info["summary"])
+
+    def test_no_caption_in_context(self):
+        title = "Rail tunnel construction could begin next spring"
+        caption = "Photo credit: Designers present plans for a rail tunnel."
+        fact = "The project could begin next spring after a public hearing."
+        self.assertNotIn("credit:", story(title, caption + " " + fact)["summary"])
+
+    def test_preserve_setup_before_qualified_followup(self):
+        first = "A ferry crossed the lake in January."
+        detail = "Few figures are public, but the journey lasted six hours."
+        result = story("A ferry crossed the lake in January", first + " " + detail)
+        self.assertIn(first, result["summary"])
+        self.assertIn(detail, result["summary"])
+
+    def test_do_not_inherit_an_unrelated_intro(self):
+        text = "Local farmers grow vegetables and fruit for school lunches. "
+        fact = "A teacher shows farmers how to test their soil with a camera."
+        self.assertEqual(story("Farmers test soil with a camera", text + fact)["summary"], fact)
+
+    def test_measurement_can_extend_an_already_useful_sentence(self):
+        first = "A municipal ferry runs on batteries charged from the dock while passengers board."
+        second = "The ferry carries 30 bicycles on each trip."
+        info = story("A battery ferry starts service", first + " " + second)
+        self.assertIn("30 bicycles", info["summary"])
+        self.assertIn(first, info["summary"])
+
+    def test_no_unrelated_counter_or_repeated_introduction(self):
+        first = "A field laboratory records the songs of birds on the island."
+        other = "In another study, 30 mice learned to recognize shapes."
+        from radar.extract import select
+
+        self.assertNotIn(other, select("Field laboratory records birds", first + " " + other))
+
+    def test_avoid_solely_generic_opener(self):
+        intro = "Every minute matters in a workshop."
+        action = "A ceiling camera records each repair so mechanics can check past work."
+        info = story("Recording repairs", intro + " " + action)
+        self.assertIn(action, info["summary"])
+
+    def test_unrelated_advertisement_does_not_gain_figures(self):
+        lead = "Bright offers a dashboard to manage computers at work."
+        ad = "Bright helps 85,000 organizations manage computers for less."
+        from types import SimpleNamespace
+
+        from radar.extract import context_window
+
+        info = dict(title="Bright at work: How teams build small clusters", summary=lead, evidence=[lead])
+        context_window(SimpleNamespace(title=info["title"], text=lead + " " + ad), info)
+        self.assertEqual(info["summary"], lead)
+
+    def test_preserve_original_uncertainty(self):
+        fact = "Researchers found that a thin film traps droplets without moving parts."
+        possibility = "The technique might help farmers collect water from fog."
+        result = story("Farmers might collect water from fog", fact + " " + possibility)
+        self.assertIn(fact, result["summary"])
+        self.assertIn("might", result["summary"])

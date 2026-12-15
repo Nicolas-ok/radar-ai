@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
 
+from .i18n import tr
 from .sync import due
 
 
@@ -40,9 +41,16 @@ class Options:
 
 def notify():
     # Never interpolate published text into a script or expose private topics.
-    message = "Nuevo hallazgo afín en la edición semanal"
+    message = tr(
+        "Nuevo hallazgo afín en la edición semanal",
+        "New finding that matches your interests in this week's edition",
+    )
     if sys.platform == "darwin":
-        command = ["/usr/bin/osascript", "-e", f'display notification "{message}" with title "RADAR"']
+        command = [
+            "/usr/bin/osascript",
+            "-e",
+            f'display notification "{message}" with title "RADAR"',
+        ]
     elif sys.platform.startswith("linux"):
         command = ["notify-send", "RADAR", message]
     else:
@@ -90,7 +98,7 @@ class Refresh:
         from .cli import _background
 
         if self.offline and manual:
-            return False, "Sin conexión · solo archivo local"
+            return False, tr("Sin conexión · solo archivo local", "Offline · local archive only")
         version = self.revision()
         changed = version != self.version
         self.version = version
@@ -98,24 +106,33 @@ class Refresh:
         if self.task is not None:
             code = self.task.poll()
             if code is None:
-                return False, "Actualizando fuentes…" if manual else ""
+                return changed, tr("Actualizando fuentes…", "Updating sources…") if manual else ""
             self.task = None
             changed = True
             note = (
-                "Consulta finalizada"
+                tr("Consulta finalizada", "Refresh complete")
                 if code == 0
-                else "Falló la actualización · revisá radar stats"
+                else tr(
+                    "Falló la actualización · revisá radar stats",
+                    "Update failed · check radar stats",
+                )
             )
         if changed and not self.offline:
             if self.options.alerts and highlight(self.db, now, self.previous):
-                note = "Nuevo hallazgo afín · Tab → 2 para ver la semana"
+                note = tr(
+                    "Nuevo hallazgo afín · Tab → 2 para ver la semana",
+                    "New match · Tab → 2 to see this week",
+                )
                 notify()
             self.previous = candidates(self.db, now)
         if not self.offline and (manual or (self.options.auto and monotonic() >= self.next_check)):
             self.next_check = monotonic() + 60
             if due(self.db, self.conf, now):
                 self.task = _background()
-                note = "Actualizando fuentes…"
+                note = tr("Actualizando fuentes…", "Updating sources…")
             elif manual:
-                note = "No hay consultas pendientes · se respetan los intervalos de cada fuente"
+                note = tr(
+                    "No hay consultas pendientes · se respetan los intervalos de cada fuente",
+                    "No updates due · each source has its own refresh interval",
+                )
         return changed, note

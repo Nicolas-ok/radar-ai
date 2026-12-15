@@ -125,7 +125,9 @@ def retrieve(decisions):
 
 def enrich(info, key, item):
     # A semantic match is a reading aid, not a verified interpretation of the figure.
-    task = TASKS[key]
+    from .english import local_task
+
+    task = local_task(key, TASKS[key])
     return dict(
         info,
         semantic=key,

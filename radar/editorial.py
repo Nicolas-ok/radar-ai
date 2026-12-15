@@ -224,8 +224,8 @@ _CONTEXT = _terms(
     r"manteniendo|controlad\w+|a paridad"
 )
 _REPLICATION = _terms(
-    r"replicat\w+|reproduc\w+|re.assess\w*|re.evaluat\w+|independent\w*|"
-    r"replica\w*|repetimos|reevalua\w+|reanaliza\w+"
+    r"replicat(?:e[ds]?|ing)|replication (?:study|experiment|attempt)|reproduc(?:e[ds]?|ing)|re.assess\w*|re.evaluat\w+|"
+    r"replica(?:mos|ron|do|da|r)|repetimos|reevalua\w+|reanaliza\w+"
 )
 _NULL = _terms(
     r"disappear\w*|vanish\w*|fail(?:ed|s)? to (?:replicate|reproduce)|"
@@ -343,6 +343,21 @@ _METHOD = re.compile(
 
 
 def _review(item: Item) -> _Reading:
+    from .discovery import RELEASE, excerpt
+
+    review = _scientific(item)
+    if (
+        item.kind in {"news", "lab"}
+        and review.status in {"reject", "follow"}
+        and not _PROMOTION.search(fold(item.title + " " + item.text))
+    ):
+        passage = excerpt(item)
+        if passage:
+            return _Reading("weekly", (), (RELEASE,) if item.kind == "lab" else (), passage, 11)
+    return review
+
+
+def _scientific(item: Item) -> _Reading:
     text = fold(item.text)
     body = fold(item.title) + ". " + text
     excerpt = item.text[:360] or item.title
@@ -362,7 +377,7 @@ def _review(item: Item) -> _Reading:
     findings = []
     for i, result in enumerate(normalized):
         proof = _THEORY.search(result) and _FORMAL.search(result)
-        negative = _NULL.search(result)
+        negative = _NULL.search(re.sub(r"\bnon[- ](?:vanish|disappear)\w*", "", result))
         first = _FIRST.search(result) and _OBSERVED.search(result)
         pair = _RATE.search(result)
         direct = False
@@ -485,6 +500,10 @@ def _review(item: Item) -> _Reading:
 
 def _decision(group: list[Item], now: datetime, assess, arrival, include_week=False) -> Decision:
     originals = [i for i in group if i.kind in ORIGINALS]
+    if not originals:
+        from .feeds import DIGEST
+
+        originals = [i for i in group if i.kind == "news" and i.feed in DIGEST]
     available = [i for i in originals if i.published_at and i.published_at <= now]
     dated = (i.published_at for i in group if i.published_at and i.published_at <= now)
     published = (
@@ -556,7 +575,7 @@ def _decision(group: list[Item], now: datetime, assess, arrival, include_week=Fa
         now - published > WINDOW
         and include_week
         and now - published <= timedelta(days=7)
-        and status == "eligible"
+        and status in {"eligible", "weekly"}
         and not all(re.fullmatch(r"v(?:[2-9]|\d{2,})", i.version) for i in available)
     ):
         status = "weekly"
@@ -619,6 +638,7 @@ def _decode(raw: dict, seen: set[str]) -> Item:
         clean(raw["title"]),
         clean(raw["text"]),
         version,
+        raw.get("feed", "") if isinstance(raw.get("feed", ""), str) else "",
     )
 
 

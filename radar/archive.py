@@ -153,7 +153,17 @@ class Archive:
             self.conn.executescript(_V4)
         if version < 5:
             self.conn.executescript(_V5)
-        elif version != 5:
+        if version < 6:
+            self.conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS edition_history (
+                    revised TEXT NOT NULL, rule TEXT NOT NULL, day TEXT NOT NULL,
+                    slot INTEGER NOT NULL, work TEXT NOT NULL, ranking TEXT
+                );
+                PRAGMA user_version=6;
+                COMMIT;
+            """)
+        elif version != 6:
             raise ValueError("El perfil requiere otra versión de RADAR")
 
     def close(self):
@@ -203,13 +213,7 @@ class Archive:
                 ).fetchone()
             ):
                 return
-            # Apply a policy upgrade to today's existing membership once.
             day = local_day(now)
-            rerank = self.conn.execute(
-                """SELECT 1 FROM slots s JOIN works w ON w.key=s.work
-                JOIN decisions d ON w.latest=d.id WHERE s.day=? AND d.rule<>? AND d.rule NOT IN ('2.3','2.5','2.6','2.7','2.8') LIMIT 1""",
-                (day, RULE_VERSION),
-            ).fetchone()
             archive = self.conn.execute(
                 "SELECT fingerprint, raw, work FROM publications ORDER BY rowid"
             ).fetchall()
@@ -273,15 +277,46 @@ class Archive:
                     [(key, uid) for uid in ids if previous.get(uid) != key],
                 )
                 self._record(d, key, rank, ids, now)
-            if rerank:
-                ordered = self.conn.execute(
-                    """SELECT work FROM slots JOIN works ON work=key
-                    WHERE day=? ORDER BY position,slot""",
-                    (day,),
-                ).fetchall()
-                self.conn.executemany(
-                    "UPDATE slots SET work=? WHERE day=? AND slot=?",
-                    [(r[0], day, i) for i, r in enumerate(ordered, 1)],
+            self._revalidate(day, now)
+
+    def _revalidate(self, day, now):
+        """Keep valid slots in order, archive the old edition before compacting it."""
+        from .castellano import publishable
+
+        rows = self.conn.execute(
+            "SELECT slot,work FROM slots WHERE day=? ORDER BY slot", (day,)
+        ).fetchall()
+        if not rows:
+            return
+        rankings = {
+            r["work"]: dict(r)
+            for r in self.conn.execute("SELECT * FROM ranking WHERE day=?", (day,))
+        }
+        keep = []
+        for _, key in rows:
+            d = self.get(key).decision
+            if d.status == "withdrawn" or (
+                d.status in {"eligible", "weekly", "follow"} and publishable(d)
+            ):
+                if key not in keep:
+                    keep.append(key)
+        if len(keep) == len(rows) and all(
+            k not in rankings or rankings[k]["slot"] == i for i, k in rows
+        ):
+            return
+        self.conn.executemany(
+            "INSERT INTO edition_history VALUES(?,?,?,?,?,?)",
+            [(stamp(now), RULE_VERSION, day, i, k, json.dumps(rankings.get(k))) for i, k in rows],
+        )
+        self.conn.execute("DELETE FROM slots WHERE day=?", (day,))
+        self.conn.execute("DELETE FROM ranking WHERE day=?", (day,))
+        keep.sort(key=lambda k: rankings.get(k, {}).get("slot", DAILY_LIMIT + 1))
+        for i, k in enumerate(keep, 1):
+            self.conn.execute("INSERT INTO slots VALUES(?,?,?)", (day, i, k))
+            if k in rankings:
+                self.conn.execute(
+                    "INSERT INTO ranking VALUES(:day,:slot,:work,:base,:review_delta,:preference,:topics,:policy)",
+                    dict(rankings[k], slot=i),
                 )
 
     def _merge(self, key, alias):
@@ -503,7 +538,7 @@ class Archive:
                 delta = 0
             if d.status != "eligible" and delta <= 0:
                 continue
-            if d.status == "eligible" and not publishable(d):
+            if not publishable(d):
                 continue
             boost, labels = prefs.adjust(c)
             results.append((c, delta, boost, labels))
@@ -627,9 +662,9 @@ class Archive:
             self.semantic_cache.update({d: matches.get(d) for d in pending})
 
     def reading(self, d):
-        from .castellano import brief
+        from .castellano import edition_brief
 
-        info = brief(d)
+        info = edition_brief(d)
         if (
             info
             and self.personalize
@@ -656,13 +691,13 @@ class Archive:
         row = self.conn.execute("SELECT result FROM summaries WHERE digest=?", (digest,)).fetchone()
         if not row:
             return None
-        from .castellano import brief
+        from .castellano import edition_brief
         from .language import readable
 
         result = json.loads(row[0])
         if not readable(result):
             return None
-        base = brief(d) or {}
+        base = edition_brief(d) or {}
         # Preserve Pliego's index, interpretation and limits with their original sources.
         for key in ("short", "fact", "context", "use", "limit", "measure"):
             if base.get(key):

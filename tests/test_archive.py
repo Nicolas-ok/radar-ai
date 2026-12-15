@@ -18,6 +18,17 @@ def dataset():
     ]
 
 
+def ready_dataset():
+    """Fully renderable results for persistence and pagination tests."""
+    return [
+        replace(
+            p,
+            text=f"We evaluated a neural classifier on {820 + i} samples. The error rate dropped from {30 + i}% to 4% compared with the previous algorithm at matched accuracy.",
+        )
+        for i, p in enumerate(dataset())
+    ]
+
+
 class History(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -33,8 +44,8 @@ class History(unittest.TestCase):
 
     def test_full_cycle(self):
         db = self.db
-        db.ingest(dataset(), NOW)
-        db.ingest(dataset(), NOW)
+        db.ingest(ready_dataset(), NOW)
+        db.ingest(ready_dataset(), NOW)
         self.assertEqual(len(db.listing("week", NOW)), 6)
         self.assertEqual(len(db.listing("today", NOW)), 6)
         self.assertEqual(db.count_slots(), 0)
@@ -66,9 +77,9 @@ class History(unittest.TestCase):
 
     def test_vacancies_and_expiry(self):
         db = self.db
-        db.ingest(dataset()[2:4], NOW)
+        db.ingest(ready_dataset()[2:4], NOW)
         first = db.listing("today", NOW, pin=True)
-        db.ingest(dataset(), NOW)
+        db.ingest(ready_dataset(), NOW)
         self.assertEqual(
             [c.key for c in db.listing("today", NOW, pin=True)][:2], [c.key for c in first]
         )
@@ -79,7 +90,7 @@ class History(unittest.TestCase):
 
     def test_withdrawal(self):
         db = self.db
-        paper = dataset()[0]
+        paper = ready_dataset()[0]
         db.ingest([paper], NOW)
         (card,) = db.listing("today", NOW, pin=True)
         db.action(card.key, "save")
@@ -95,7 +106,7 @@ class History(unittest.TestCase):
         self.assertEqual(saved.decision.primary.text, notice.text)
 
     def test_recheck(self):
-        paper = dataset()[0]
+        paper = ready_dataset()[0]
         db = self.db
         db.ingest([replace(paper, text="", title="Una red neuronal para detectar fisuras")], NOW)
         self.assertEqual(len(db.listing("follow", NOW)), 1)
@@ -115,7 +126,7 @@ class History(unittest.TestCase):
 
     def test_new_arxiv_version_without_new_date(self):
         db = self.db
-        paper = replace(dataset()[0], work_id="arxiv:2501.12345", version="v1")
+        paper = replace(ready_dataset()[0], work_id="arxiv:2501.12345", version="v1")
         db.ingest([paper], NOW)
         (old,) = db.listing("today", NOW, True)
         db.action(old.key, "save")
@@ -134,7 +145,7 @@ class History(unittest.TestCase):
         self.assertEqual(db.count_slots(), 1)
 
     def test_pending_becomes_current(self):
-        pending = replace(dataset()[0], published_at=NOW + timedelta(minutes=1))
+        pending = replace(ready_dataset()[0], published_at=NOW + timedelta(minutes=1))
         self.db.ingest([pending], NOW)
         self.assertEqual(self.db.listing("today", NOW), [])
         self.assertEqual(len(self.db.listing("follow", NOW)), 1)

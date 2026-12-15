@@ -11,7 +11,7 @@ from radar import editorial
 from radar.archive import Archive
 from radar.inference import DRAFT, ask, drafts, report, select
 from radar.settings import Settings
-from tests.test_archive import NOW, dataset
+from tests.test_archive import NOW, dataset, ready_dataset
 
 EN = dataset()[4]
 AMB = replace(
@@ -60,7 +60,7 @@ class Inference(unittest.TestCase):
 
     def test_cache_and_correction(self):
         db = self.db
-        other = dataset()[1]
+        other = ready_dataset()[1]
         db.ingest([other], NOW)
         cards, new = select(db, CONF, NOW)
         drafts(db, new, CONF, NOW)
@@ -85,14 +85,15 @@ class Inference(unittest.TestCase):
         self.assertEqual(len(db.listing("today", NOW)), 1)
         conf = replace(CONF, mode="hibrido")
         cards, new = select(db, conf, NOW)
-        self.assertEqual(len(new), 2)
+        # A positive model review cannot supply missing editorial fields.
+        self.assertEqual([card.decision.primary.work_id for card in new], [EN.work_id])
         self.assertEqual(self.model.call_count, 1)
         drafts(db, cards, conf, NOW)
-        self.assertEqual(self.model.call_count, 3)
+        self.assertEqual(self.model.call_count, 2)
         self.assertEqual(select(db, conf, NOW)[1], [])
-        self.assertEqual(self.model.call_count, 3)
+        self.assertEqual(self.model.call_count, 2)
         stats = list(report(db))
-        self.assertEqual(sum(r["observed"] for r in stats), 3 * 341)
+        self.assertEqual(sum(r["observed"] for r in stats), 2 * 341)
 
     def test_limits(self):
         self.db.ingest([AMB], NOW)

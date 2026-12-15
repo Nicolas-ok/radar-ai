@@ -10,10 +10,11 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from .archive import Archive, _unpack, stamp
-from .castellano import brief, publishable
+from .castellano import edition_brief, publishable
 from .core import RULE_VERSION, fold, normalize_work
 from .editorial import decide
 from .feeds import PILOT, FeedError
+from .i18n import english, label, notice, tr
 from .indexes import download
 from .settings import Settings
 from .sync import health_lines
@@ -55,9 +56,14 @@ def run(home, offline, update):
         if not offline:
             note = update(path, db, conf)
             if note:
-                print(note)
+                print(notice(note))
         health = db.health()
-        print("RADAR · Piloto de fuentes · últimas 72 horas")
+        print(
+            tr(
+                "RADAR · Piloto de fuentes · últimas 72 horas",
+                "RADAR · Source pilot · Last 72 hours",
+            )
+        )
         print(*health_lines(db, conf), sep="\n")
         if not any(row.get("valid") for row in health.values()):
             return 1
@@ -92,10 +98,15 @@ def run(home, offline, update):
                 continue
             counts["eligible"] += 1
             item = d.primary
-            story = brief(d)
+            story = edition_brief(d)
             complete = bool(story and story.get("use") and publishable(d))
             counts["complete"] += complete
-            print("\n", story["title"] if complete else "En revisión · " + item.title)
+            print(
+                "\n",
+                story["title"]
+                if complete
+                else tr("En revisión · ", "Under review · ") + item.title,
+            )
             if complete:
                 print(" ", story["summary"])
                 print(" ", story["use"])
@@ -109,7 +120,7 @@ def run(home, offline, update):
                 "SELECT result FROM pilot_checks WHERE doi=? AND title=?", key
             ).fetchone()
             if cached:
-                print("  Crossref ·", cached[0], "· en archivo")
+                print("  Crossref ·", notice(cached[0]), tr("· en archivo", "· cached"))
             elif not offline and checks < 3 and health != before:
                 checks += 1
                 try:
@@ -121,7 +132,7 @@ def run(home, offline, update):
                         "INSERT OR REPLACE INTO pilot_checks VALUES (?,?,?,?)",
                         (*key, result, stamp(now)),
                     )
-                print("  Crossref ·", result)
+                print("  Crossref ·", notice(result))
         counts["records"] = len(items)
         counts["ok"] = sum(row.get("ok", False) for row in health.values())
         if not offline and health != before:
@@ -133,13 +144,27 @@ def run(home, offline, update):
             "SELECT count(*) FROM pilot_days WHERE day>=? AND rule=?",
             ((now.date() - timedelta(days=13)).isoformat(), RULE_VERSION),
         ).fetchone()[0]
-        print(f"\nDías con consultas en las últimas dos semanas · {days}/14")
         print(
-            f"\n{len(items)} registros · {counts['groups']} grupos con original · {counts['context']} notas sin original"
+            (
+                f"\nDays queried in the last two weeks · {days}/14"
+                if english()
+                else f"\nDías con consultas en las últimas dos semanas · {days}/14"
+            )
         )
         print(
-            f"Coincidencias con el archivo · {counts['known']} · aptos adicionales · {counts['eligible']} · fichas completas antes del cupo · {counts['complete']}"
+            (
+                f"\n{len(items)} records · {counts['groups']} groups with originals · {counts['context']} notes without originals"
+                if english()
+                else f"\n{len(items)} registros · {counts['groups']} grupos con original · {counts['context']} notas sin original"
+            )
+        )
+        print(
+            (
+                f"Archive matches · {counts['known']} · additional eligible studies · {counts['eligible']} · complete stories before the limit · {counts['complete']}"
+                if english()
+                else f"Coincidencias con el archivo · {counts['known']} · aptos adicionales · {counts['eligible']} · fichas completas antes del cupo · {counts['complete']}"
+            )
         )
         for reason, count in reasons.most_common(3):
-            print(f"  {count} · {reason}")
+            print(f"  {count} · {label(reason)}")
         return 0

@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from .english import local_task
+from .i18n import english, tr
 from .language import readable
 
 
@@ -211,7 +213,7 @@ def contextualize(d, story):
     if not resolved:
         return story
     key, anchor = resolved
-    task = TASKS[key]
+    task = local_task(key, TASKS[key])
     action = task.action
     title = action[0].upper() + action[1:]
     result = story["summary"]
@@ -220,22 +222,49 @@ def contextualize(d, story):
     use = story["use"]
     limit = story["limit"]
     if metric in RESOURCE:
-        title = f"{RESOURCE[metric]} para {action}"
-        use = f"Podría ayudar a calcular qué recursos hacen falta para {action}."
-        limit += " La cifra por sí sola no permite evaluar la calidad del resultado."
+        resource = {
+            "runtime": "Run time",
+            "latency": "Wait time",
+            "energy consumption": "Energy",
+            "training time": "Training time",
+            "peak memory": "Memory",
+            "memory": "Memory",
+            "cost": "Cost",
+            "throughput": "Throughput",
+        }[metric]
+        title = f"{resource} to {action}" if english() else f"{RESOURCE[metric]} para {action}"
+        use = (
+            f"This could help estimate the resources needed to {action}."
+            if english()
+            else f"Podría ayudar a calcular qué recursos hacen falta para {action}."
+        )
+        limit += tr(
+            " La cifra por sí sola no permite evaluar la calidad del resultado.",
+            " The figure alone cannot tell us how good the output was.",
+        )
     else:
         if metric == "accuracy" and form == "level":
-            result = f"Al {action}, el sistema acertó en el {story['fact']} de los casos evaluados."
-            simple = f"La tarea era {action}. El sistema acertó en el {story['fact']} de los casos."
+            result = (
+                f"The system was right in {story['fact']} of the cases tested. Its task was to {action}."
+                if english()
+                else f"Al {action}, el sistema acertó en el {story['fact']} de los casos evaluados."
+            )
+            simple = (
+                f"The task was to {action}. The system was right in {story['fact']} of cases."
+                if english()
+                else f"La tarea era {action}. El sistema acertó en el {story['fact']} de los casos."
+            )
             if re.search(r"\b(?:domain|distribution)\b", quote, re.I) and re.search(
                 r"\b(?:model )?version(?:s)? (?:change|changed|vary)\b", quote, re.I
             ):
-                limit += (
-                    " En la prueba cambiaron a la vez el tipo de datos y la versión del modelo."
+                limit += tr(
+                    " En la prueba cambiaron a la vez el tipo de datos y la versión del modelo.",
+                    " The data and the model version both changed during the test.",
                 )
             if key == "source":
-                limit += (
-                    " El sistema todavía puede equivocarse al identificar el origen de un texto."
+                limit += tr(
+                    " El sistema todavía puede equivocarse al identificar el origen de un texto.",
+                    " The system can still misidentify who wrote a text.",
                 )
         if form in ("level", "pair", "comparison") and metric not in (
             "distance",
@@ -271,12 +300,16 @@ def explain_purpose(d, story):
     if not resolved:
         return story
     key, anchor = resolved
-    task = TASKS[key]
+    task = local_task(key, TASKS[key])
     return dict(
         story,
         title=d.primary.title,
         short=task.action[0].upper() + task.action[1:],
-        summary=f"La tarea es {task.action}. RADAR no pudo interpretar el resultado con suficiente confianza.",
+        summary=(
+            f"The task was to {task.action}. RADAR could not reliably interpret the result."
+            if english()
+            else f"La tarea es {task.action}. RADAR no pudo interpretar el resultado con suficiente confianza."
+        ),
         context=task.consequence,
         purpose_only=True,
         topic_key=key,

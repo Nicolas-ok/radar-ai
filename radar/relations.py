@@ -2,6 +2,9 @@
 
 import re
 
+from .english import measurement
+from .i18n import english, tr
+from .i18n import label as translated
 from .plain import CONFLICT, MEASURES, TASKS, UNSURE, Finding, Measure, N, notation
 
 # Unit and denominator belong to the metric, not to the number.
@@ -143,7 +146,7 @@ NEXT = re.compile(
 
 
 def number(value):
-    return value.replace(".", ",") + "%"
+    return value.replace(".", tr(",", ".")) + "%"
 
 
 # Compare durations only when both sides have the same unit and denominator.
@@ -198,7 +201,7 @@ def headline(title, f, m):
     for fragment in (title, f.quote):
         for pattern, topic in SUBJECTS.items():
             if re.search(r"\b(?:" + pattern + r")\b", fragment, re.I):
-                label = f"{topic} · {m.question}"
+                label = f"{translated(topic)} · {m.question}"
                 return label if len(label) <= 72 else m.question
     return m.question
 
@@ -291,14 +294,22 @@ def linked_rates(s, quote):
             return
     key = metric if metric in MEASURES else "success rate"
     action = _ACTIONS.get(metric.split()[0])
-    name = MEASURES[key].name
+    name = measurement(key, MEASURES[key]).name
     if action:
-        name = "El porcentaje de intentos en que se logró " + action
+        action = translated(action)
+        name = (
+            tr("El porcentaje de intentos en que se logró ", "The share of successful attempts to ")
+            + action
+        )
     if metric == "accuracy" and "question answering" in s:
-        name = "El porcentaje de respuestas correctas"
+        name = tr("El porcentaje de respuestas correctas", "The share of correct answers")
     left, right = map(number, values[:2])
     if pair:
-        result = f"{name} pasó del {left} al {right}."
+        result = (
+            f"{name} went from {left} to {right}."
+            if english()
+            else f"{name} pasó del {left} al {right}."
+        )
         if re.fullmatch(
             r"(?:with|using) (?:one|a single) (?:option|candidate|alternative)", match["arm"]
         ) and re.match(
@@ -306,24 +317,44 @@ def linked_rates(s, quote):
             s[match.end() :],
         ):
             result = (
-                f"Con una sola opción, se logró {action} en el {left} de los intentos. Al considerar todas las opciones, la cifra pasó al {right}."
+                (
+                    f"With a single option, the system managed to {action} in {left} of attempts. With all options available, the rate reached {right}."
+                    if english()
+                    else f"Con una sola opción, se logró {action} en el {left} de los intentos. Al considerar todas las opciones, la cifra pasó al {right}."
+                )
                 if action
                 else result
             )
         elif s[match.end() :].startswith(" after adaptation"):
-            result = f"Tras adaptar el modelo, {name.lower()} pasó del {left} al {right}."
+            result = (
+                f"After adaptation, {name.lower()} went from {left} to {right}."
+                if english()
+                else f"Tras adaptar el modelo, {name.lower()} pasó del {left} al {right}."
+            )
         if third:
-            result += f" Otra referencia registró un {number(third)}."
+            result += (
+                f" Another baseline scored {number(third)}."
+                if english()
+                else f" Otra referencia registró un {number(third)}."
+            )
         fact = f"{left} → {right}"
     else:
-        references = right + (" y " + number(third) if third else "")
+        references = right + (tr(" y ", " and ") + number(third) if third else "")
         result = (
-            f"{name} fue del {left}. En la comparación, "
-            + ("las otras dos opciones registraron " if third else "la otra opción registró ")
+            (
+                f"{name} was {left}. In comparison, "
+                if english()
+                else f"{name} fue del {left}. En la comparación, "
+            )
+            + (
+                tr("las otras dos opciones registraron ", "the other two options scored ")
+                if third
+                else tr("la otra opción registró ", "the other option scored ")
+            )
             + references
             + "."
         )
-        fact = f"{left} frente a {references}"
+        fact = f"{left} vs. {references}" if english() else f"{left} frente a {references}"
     return Finding(key, quote, result, result, fact, form="pair" if pair else "comparison")
 
 
@@ -348,21 +379,37 @@ def relation(quote):
             return Finding(
                 "wins",
                 quote,
-                f"El modelo ganó en {a} de {b} comparaciones.",
-                f"Se compararon los resultados en {b} casos. El modelo ganó en {a}.",
-                f"{a} de {b}",
+                (
+                    f"The model won {a} of {b} comparisons."
+                    if english()
+                    else f"El modelo ganó en {a} de {b} comparaciones."
+                ),
+                (
+                    f"The test covered {b} cases. The model won {a}."
+                    if english()
+                    else f"Se compararon los resultados en {b} casos. El modelo ganó en {a}."
+                ),
+                (f"{a} of {b}" if english() else f"{a} de {b}"),
                 form="count",
             )
     if m := DURATION.search(s):
         a, unit, b, per = m.groups()
         if per in PER and 0 < float(a) < float(b):
-            a, b = a.replace(".", ","), b.replace(".", ",")
+            a, b = a.replace(".", tr(",", ".")), b.replace(".", tr(",", "."))
             return Finding(
                 "runtime",
                 quote,
-                f"El tiempo por {PER[per]} fue de {a} {TIMES[unit]}, frente a {b} {TIMES[unit]} con la otra opción.",
-                f"Por cada {PER[per]}, una opción tardó {a} {TIMES[unit]} y la otra, {b}.",
-                f"{a} frente a {b} {unit}",
+                (
+                    f"Time per {per} was {a} {unit}, compared with {b} {unit} for the alternative."
+                    if english()
+                    else f"El tiempo por {PER[per]} fue de {a} {TIMES[unit]}, frente a {b} {TIMES[unit]} con la otra opción."
+                ),
+                (
+                    f"For each {per}, one option took {a} {unit} and the other took {b} {unit}."
+                    if english()
+                    else f"Por cada {PER[per]}, una opción tardó {a} {TIMES[unit]} y la otra, {b}."
+                ),
+                (f"{a} vs. {b} {unit}" if english() else f"{a} frente a {b} {unit}"),
                 form="duration",
             )
     speed_text = re.sub(r"\bup to an? (?=\d)", "up to ", s)
@@ -385,9 +432,17 @@ def relation(quote):
         )
     ):
         bound = bool(speed["bound"])
-        factor = ("hasta " if bound else "") + speed["factor"].replace(".", ",")
-        summary = f"En la prueba, la velocidad fue {factor} veces la del método de referencia."
-        return Finding("runtime", quote, summary, summary, factor + " veces", bound, "speedup")
+        factor = (tr("hasta ", "up to ") if bound else "") + speed["factor"].replace(
+            ".", tr(",", ".")
+        )
+        summary = (
+            f"In this test the system ran at {factor} times the speed of the baseline."
+            if english()
+            else f"En la prueba, la velocidad fue {factor} veces la del método de referencia."
+        )
+        return Finding(
+            "runtime", quote, summary, summary, factor + tr(" veces", " times"), bound, "speedup"
+        )
     if linked := linked_rates(s, quote):
         return linked
     m = SHIFT.search(s)
@@ -398,12 +453,16 @@ def relation(quote):
             return
         key = RATES[m["term"]]
         a, b = number(m["old"]), number(m["value"])
-        name = (MORE.get(key) or MEASURES[key]).name
+        name = measurement(key, MORE.get(key) or MEASURES[key]).name
         return Finding(
             key,
             quote,
-            f"{name} pasó del {a} al {b}.",
-            f"{name} era del {a}. En la nueva prueba fue del {b}.",
+            (f"{name} went from {a} to {b}." if english() else f"{name} pasó del {a} al {b}."),
+            (
+                f"{name} was {a}. In the new test it was {b}."
+                if english()
+                else f"{name} era del {a}. En la nueva prueba fue del {b}."
+            ),
             f"{a} → {b}",
             form="pair",
         )
@@ -420,12 +479,20 @@ def relation(quote):
             return
         key = RATES[m["term"]]
         value = number(m["value"])
-        name = (MORE.get(key) or MEASURES[key]).name
+        name = measurement(key, MORE.get(key) or MEASURES[key]).name
         return Finding(
             key,
             quote,
-            f"{name} fue del {value} en la evaluación.",
-            f"En la prueba, {name.lower()} fue del {value}.",
+            (
+                f"{name} was {value} in this evaluation."
+                if english()
+                else f"{name} fue del {value} en la evaluación."
+            ),
+            (
+                f"In the test, {name.lower()} was {value}."
+                if english()
+                else f"En la prueba, {name.lower()} fue del {value}."
+            ),
             value,
             form="level",
         )
@@ -448,12 +515,22 @@ def relation(quote):
                 or m.groupdict().get("low")
             ):
                 return
-            one = ("hasta " if m["bound"] else "") + number(m["value"])
+            one = (tr("hasta ", "up to ") if m["bound"] else "") + number(m["value"])
             two = number(second[1])
-            name = (MORE.get(key) or MEASURES[key]).name
-            result = f"{name} bajó {one} frente a una referencia y {two} frente a otra."
+            name = measurement(key, MORE.get(key) or MEASURES[key]).name
+            result = (
+                f"{name} fell by {one} against one baseline and by {two} against another."
+                if english()
+                else f"{name} bajó {one} frente a una referencia y {two} frente a otra."
+            )
             return Finding(
-                key, quote, result, result, f"{one} y {two}", bool(m["bound"]), "comparisons"
+                key,
+                quote,
+                result,
+                result,
+                (f"{one} and {two}" if english() else f"{one} y {two}"),
+                bool(m["bound"]),
+                "comparisons",
             )
         if (
             m["term"]
@@ -467,7 +544,7 @@ def relation(quote):
             and not m.groupdict().get("low")
         ):
             return
-        name = (MORE.get(key) or MEASURES[key]).name
+        name = measurement(key, MORE.get(key) or MEASURES[key]).name
         low = m.groupdict().get("low")
         maximum = bool(m["bound"])
         if not 0 < float(m["value"]) <= 100 or ("up to" in s and not maximum):
@@ -476,16 +553,24 @@ def relation(quote):
         if low:
             if maximum or not 0 < float(low) < float(m["value"]):
                 return
-            amount = f"entre un {number(low)} y un {high}"
-            fact = f"{low.replace('.', ',')}–{high} menos"
+            amount = (
+                f"between {number(low)} and {high}"
+                if english()
+                else f"entre un {number(low)} y un {high}"
+            )
+            fact = f"{low}–{high} less" if english() else f"{low.replace('.', ',')}–{high} menos"
         else:
-            amount = ("hasta un " if maximum else "un ") + high
-            fact = ("hasta " if maximum else "") + high + " menos"
+            amount = (tr("hasta un ", "up to ") if maximum else tr("un ", "")) + high
+            fact = (tr("hasta ", "up to ") if maximum else "") + high + tr(" menos", " less")
         return Finding(
             key,
             quote,
-            f"{name} se redujo {amount}.",
-            f"En la comparación, {name.lower()} bajó {amount}.",
+            (f"{name} fell by {amount}." if english() else f"{name} se redujo {amount}."),
+            (
+                f"In the comparison, {name.lower()} fell by {amount}."
+                if english()
+                else f"En la comparación, {name.lower()} bajó {amount}."
+            ),
             fact,
             maximum,
             "range" if low else "relative",
@@ -511,50 +596,96 @@ def expand(d):
         f = relation(quote)
         if not f:
             continue
-        m = MORE.get(f.metric) or MEASURES[f.metric]
+        m = measurement(f.metric, MORE.get(f.metric) or MEASURES[f.metric])
         title = headline(d.primary.title, f, m)
         if f.form == "speedup":
-            title = "¿Cuánto se aceleró el procesamiento?"
+            title = tr("¿Cuánto se aceleró el procesamiento?", "How much faster was processing?")
         if f.metric == "success rate" and re.search(r"\b(?:grasp|grasping) success", quote, re.I):
-            title = "¿Con qué frecuencia se logró agarrar el objeto?"
+            title = tr(
+                "¿Con qué frecuencia se logró agarrar el objeto?",
+                "How often did the robot manage to pick up the object?",
+            )
         if f.metric == "success rate" and re.search(r"\bsearch success", quote, re.I):
-            title = "¿Con qué frecuencia se encontró lo que se buscaba?"
+            title = tr(
+                "¿Con qué frecuencia se encontró lo que se buscaba?",
+                "How often did the system find what it was looking for?",
+            )
         limit = []
         if re.search(r"\bon test videos\b", quote, re.I):
-            limit.append("La comparación se hizo con videos de prueba.")
+            limit.append(
+                tr(
+                    "La comparación se hizo con videos de prueba.",
+                    "The comparison used test videos.",
+                )
+            )
         if f.form == "count":
-            limit.append("El recuento no indica por cuánto ganó en cada caso.")
+            limit.append(
+                tr(
+                    "El recuento no indica por cuánto ganó en cada caso.",
+                    "The count does not tell us the margin of each win.",
+                )
+            )
         if f.form == "speedup":
             limit.append(
-                "La velocidad depende del equipo y de la tarea. La cifra no mide la calidad del resultado."
+                tr(
+                    "La velocidad depende del equipo y de la tarea. La cifra no mide la calidad del resultado.",
+                    "Speed depends on the device and task. It does not measure the quality of the result.",
+                )
             )
         if f.maximum:
             limit.append(
-                "Es el máximo informado. El promedio puede ser menor."
+                tr(
+                    "Es el máximo informado. El promedio puede ser menor.",
+                    "This is the highest value reported. The average may be lower.",
+                )
                 if f.form == "speedup"
-                else "Es la mayor reducción que informaron los autores. El promedio puede ser menor."
+                else tr(
+                    "Es la mayor reducción que informaron los autores. El promedio puede ser menor.",
+                    "This is the largest reduction reported. The average may be lower.",
+                )
             )
         if f.form == "level":
             limit.append(
-                "La cifra describe el resultado de la prueba. Por sí sola no indica cuánto mejoró el sistema."
+                tr(
+                    "La cifra describe el resultado de la prueba. Por sí sola no indica cuánto mejoró el sistema.",
+                    "This is a test score. On its own it does not tell us how much the system improved.",
+                )
             )
         if f.form == "range":
-            limit.append("La reducción varió entre las pruebas.")
+            limit.append(
+                tr("La reducción varió entre las pruebas.", "The reduction varied across tests.")
+            )
         if re.search(r"\bsimulat(?:ed|ions?|or)\b", quote, re.I):
-            limit.append("El resultado corresponde a una simulación.")
+            limit.append(
+                tr(
+                    "El resultado corresponde a una simulación.",
+                    "The result comes from a simulation.",
+                )
+            )
         if re.search(r"\b(?:automated judge|(?:vlm|llm|model) judge)\b", quote, re.I):
-            limit.append("Otro modelo evaluó las respuestas.")
+            limit.append(
+                tr("Otro modelo evaluó las respuestas.", "Another model judged the answers.")
+            )
         if re.search(r"\bretrospective\b", quote, re.I):
             limit.append(
-                "El equipo revisó registros anteriores. Falta comprobar el resultado en casos nuevos."
+                tr(
+                    "El equipo revisó registros anteriores. Falta comprobar el resultado en casos nuevos.",
+                    "The team reviewed past records. The result still needs checking on new cases.",
+                )
             )
         if f.metric == "missed":
             limit.append(
-                "Es una reducción relativa. No indica cuántos casos se detectaron en total."
+                tr(
+                    "Es una reducción relativa. No indica cuántos casos se detectaron en total.",
+                    "This is a relative reduction. It does not tell us the total number of cases detected.",
+                )
             )
         if not limit:
             limit.append(
-                "El resultado corresponde a las condiciones de la prueba y puede cambiar con otros datos."
+                tr(
+                    "El resultado corresponde a las condiciones de la prueba y puede cambiar con otros datos.",
+                    "The result applies to this test and may change with different data.",
+                )
             )
         return dict(
             title=title,

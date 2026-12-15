@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from .english import measurement
+from .i18n import english, tr
 from .meaning import contextualize
 from .plain import MEASURES, UNSURE, Measure, notation
 
@@ -208,23 +210,27 @@ def paired(quote):
 
 def paired_story(d, rows):
     a, b = rows
-    measure = METRICS[a.metric]
-    x, y = [r.value.replace(".", ",") + "%" for r in rows]
+    measure = measurement(a.metric, METRICS[a.metric])
+    x, y = [r.value.replace(".", tr(",", ".")) + "%" for r in rows]
     if a.scope:
-        result = f"{measure.name} bajó un {x} en los datos de {SCOPES[a.scope]} y un {y} en los de {SCOPES[b.scope]}."
+        result = (
+            f"{measure.name} fell by {x} on {a.scope} data and by {y} on {b.scope} data."
+            if english()
+            else f"{measure.name} bajó un {x} en los datos de {SCOPES[a.scope]} y un {y} en los de {SCOPES[b.scope]}."
+        )
         title, context, use = measure.question, measure.meaning, measure.use
     else:
-        other = METRICS[b.metric]
-        title = "¿Qué recursos ahorró el sistema?"
+        other = measurement(b.metric, METRICS[b.metric])
+        title = tr("¿Qué recursos ahorró el sistema?", "Which resources did the system save?")
         result = (
-            ("En promedio, " if b.qualifier else "")
+            (tr("En promedio, ", "On average, ") if b.qualifier else "")
             + measure.name.lower()
-            + " bajó "
-            + QUALIFIERS[a.qualifier]
+            + tr(" bajó ", " fell by ")
+            + (a.qualifier if english() else QUALIFIERS[a.qualifier])
             + x
-            + " y "
+            + tr(" y ", " and ")
             + other.name.lower()
-            + " un "
+            + tr(" un ", " by ")
             + y
             + "."
         )
@@ -239,7 +245,10 @@ def paired_story(d, rows):
         fact=result,
         context=context,
         use=use,
-        limit="La comparación depende de la referencia elegida. El ahorro no mide la calidad de las respuestas.",
+        limit=tr(
+            "La comparación depende de la referencia elegida. El ahorro no mide la calidad de las respuestas.",
+            "Savings depend on the baseline. They do not measure answer quality.",
+        ),
         evidence=[d.primary.title, a.quote],
         extractive=True,
         family=a.metric + "/paired",
@@ -253,18 +262,34 @@ def render(d):
         if rows := paired(quote):
             return paired_story(d, rows)
         if attempt := first_attempt(quote):
-            a, b = (v.replace(".", ",") for v in (attempt.before, attempt.after))
-            title = "¿Cuántas tareas se resolvieron al primer intento?"
-            result = f"La proporción de tareas resueltas al primer intento pasó del {a}% al {b}%."
+            a, b = (v.replace(".", tr(",", ".")) for v in (attempt.before, attempt.after))
+            title = tr(
+                "¿Cuántas tareas se resolvieron al primer intento?",
+                "How many tasks did the system solve on its first try?",
+            )
+            result = (
+                f"The share of tasks solved on the first try went from {a}% to {b}%."
+                if english()
+                else f"La proporción de tareas resueltas al primer intento pasó del {a}% al {b}%."
+            )
             return dict(
                 title=title,
                 short=title,
                 summary=result,
                 fact=result,
                 simple=result,
-                context="Cada respuesta se evalúa por separado, sin elegir la mejor de varias opciones.",
-                use="Podría orientar la elección de un sistema cuando solo hay tiempo para una respuesta.",
-                limit="Es una estimación para las tareas de esta prueba. No mide el beneficio de volver a intentarlo.",
+                context=tr(
+                    "Cada respuesta se evalúa por separado, sin elegir la mejor de varias opciones.",
+                    "The test scores each answer on its own, without choosing the best of several attempts.",
+                ),
+                use=tr(
+                    "Podría orientar la elección de un sistema cuando solo hay tiempo para una respuesta.",
+                    "This could help choose a system when time allows only one answer.",
+                ),
+                limit=tr(
+                    "Es una estimación para las tareas de esta prueba. No mide el beneficio de volver a intentarlo.",
+                    "This estimate applies to the tasks tested. It does not measure the benefit of trying again.",
+                ),
                 evidence=[d.primary.title, attempt.quote],
                 extractive=True,
                 family="pass/first",
@@ -274,18 +299,45 @@ def render(d):
         if d.passage.count("%") > len(rows):
             continue
         first = rows[0]
-        measure = METRICS[first.metric]
-        values = [QUALIFIERS[r.qualifier] + r.value.replace(".", ",") + "%" for r in rows]
-        summary = f"{measure.name} bajó {values[0]}"
-        limit = "La reducción corresponde a las condiciones de la prueba."
+        measure = measurement(first.metric, METRICS[first.metric])
+        values = [
+            (r.qualifier if english() else QUALIFIERS[r.qualifier])
+            + r.value.replace(".", tr(",", "."))
+            + "%"
+            for r in rows
+        ]
+        summary = (
+            f"{measure.name} fell by {values[0]}"
+            if english()
+            else f"{measure.name} bajó {values[0]}"
+        )
+        limit = tr(
+            "La reducción corresponde a las condiciones de la prueba.",
+            "The reduction applies to the conditions tested.",
+        )
         if len(rows) == 2:
-            unit = "prueba" if first.scope != rows[1].scope else "comparación"
-            summary += f" en la primera {unit} y {values[1]} en la segunda"
-            limit = "Cada cifra corresponde a una " + unit + " distinta, en el orden del original."
+            unit = (
+                tr("prueba", "test")
+                if first.scope != rows[1].scope
+                else tr("comparación", "comparison")
+            )
+            summary += (
+                f" in the first {unit} and {values[1]} in the second"
+                if english()
+                else f" en la primera {unit} y {values[1]} en la segunda"
+            )
+            limit = (
+                tr("Cada cifra corresponde a una ", "Each figure refers to a separate ")
+                + unit
+                + tr(" distinta, en el orden del original.", ", in the order reported.")
+            )
         if any(r.qualifier == "up to " for r in rows):
-            limit += " Un máximo no indica el ahorro habitual."
+            limit += tr(
+                " Un máximo no indica el ahorro habitual.",
+                " The maximum does not represent typical savings.",
+            )
         summary += "."
-        key = next((k for k, v in MEASURES.items() if measure is v), first.metric)
+        key = next((k for k, v in MEASURES.items() if METRICS[first.metric] is v), first.metric)
         story = dict(
             title=measure.question,
             short=measure.question,

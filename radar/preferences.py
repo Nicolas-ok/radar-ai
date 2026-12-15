@@ -5,18 +5,18 @@ from collections import Counter
 
 from .core import fold
 
-VERSION = "afinidad-2"
+VERSION = "afinidad-4"
 # Match research topics, not publishers, authors or proper names. Each work
 # splits one vote across its themes. A repeated mention has no extra weight.
 _PATTERNS = {
     "Materiales": r"materials? (?:design|discovery|optimization)|crystall?\w*|steels?|alloys?|composites?|materiales|aceros?|aleaciones?|cristal\w*",
-    "Robótica": r"robot\w*|visuomotor|grasping|manipulacion robotica",
-    "Conducción autónoma": r"autonomous driv\w*|self.driving|driving polic\w*|conduccion autonoma|vehiculos? autonomos?",
+    "Robótica": r"robot\w*|humanoids?|humanoides?|cobots?|visuomotor|grasping|manipulacion robotica",
+    "Conducción autónoma": r"autonomous vehicles?|robotaxis?|coches? autonomos?|autonomous driv\w*|self.driving|driving polic\w*|conduccion autonoma|vehiculos? autonomos?",
     "Energía eólica": r"wind (?:power|energy|turbines?|farms?)|eolic\w+",
     "Energía solar": r"solar (?:energy|power|cells?|panels?)|energia solar|fotovoltaic\w*",
-    "Agentes y automatización": r"(?:ai|data|llm|software|coding|autonomous) agents?|agentic (?:workflows?|systems?)|agentes? (?:de (?:ia|datos)|autonomos?)",
+    "Agentes y automatización": r"agents? (?:make|build|write|run|for coding)|agentes? de inteligencia artificial|coding assistants?|(?:ai|data|llm|software|coding|autonomous) agents?|agentic (?:workflows?|systems?)|agentes? (?:de (?:ia|datos)|autonomos?)",
     "Interacción entre agentes": r"multi.agent|collusion|collud\w*|cartels?|multiagente\w*|colusion|cooperacion entre agentes",
-    "Eficiencia de cómputo": r"inference latency|inference of (?:llms|large language models)|tool calls|inference cost|training cost|compute cost|peak memory|memory usage|cost[eo] de (?:inferencia|entrenamiento)|llamadas a herramientas|consumo de memoria",
+    "Eficiencia de cómputo": r"consumo de (?:agua|energia) por consulta|(?:energia|agua|electricidad).{0,40}(?:consulta|inferencia)|energy per query|inference latency|inference of (?:llms|large language models)|tool calls|inference cost|training cost|compute cost|peak memory|memory usage|cost[eo] de (?:inferencia|entrenamiento)|llamadas a herramientas|consumo de memoria",
     "Aprendizaje por refuerzo": r"reinforcement learning|aprendizaje por refuerzo",
     "Seguridad y control": r"safe reinforcement learning|safety constraints?|ai safety|alignment|alineamiento|seguridad de la ia",
     "Medicina": r"clinical|patients?|diagnos\w+|healthcare|medical|hospital\w*|pacientes?|medicin\w*|clinic\w*",
@@ -33,10 +33,26 @@ _PATTERNS = {
 _TOPICS = {label: re.compile(r"\b(?:" + pattern + r")\b") for label, pattern in _PATTERNS.items()}
 
 
-def topics(item):
-    # Prefer the subject of the work to incidental mentions in the introduction.
+def title_topics(item):
     title = fold(item.title)
     labels = [name for name, pattern in _TOPICS.items() if pattern.search(title)]
+    if item.kind == "news":
+        if (
+            re.search(r"\b(?:agents?|agentic|automation|tool calling|automate\w*)\b", title)
+            and "Agentes y automatización" not in labels
+        ):
+            labels.append("Agentes y automatización")
+        if not labels and re.search(
+            r"\b(?:cli|developer\w*|coding|open.source|code|compiler|workbench|self.hosted|linter|local ai|github|sdk|debug\w*|tooling|terminal|api)\b",
+            title,
+        ):
+            labels.append("Programación")
+    return labels
+
+
+def topics(item):
+    # Prefer the subject of the work to incidental mentions in the introduction.
+    labels = title_topics(item)
     body = fold(item.text)
     if not labels:
         labels = [name for name, pattern in _TOPICS.items() if pattern.search(body[:550])]

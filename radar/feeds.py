@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import io
 import ipaddress
+import json
 import re
 import socket
 import ssl
@@ -30,6 +31,8 @@ class Source:
     hours: int
     kind: str
     articles: re.Pattern[str]
+    language: str = ""
+    relay: bool = False
 
 
 SOURCES = {
@@ -124,6 +127,83 @@ PILOT = {
 }
 SOURCES.update(PILOT)
 
+_XATAKA = re.compile(r"https://www\.xataka\.com/[\w-]+/[\w-]+/?")
+DIGEST = {
+    "xataka_robots": Source(
+        "Xataka", "https://www.xataka.com/tag/robots/rss2.xml", 6, "news", _XATAKA, "es"
+    ),
+    "xataka_ai": Source(
+        "Xataka",
+        "https://www.xataka.com/categoria/robotica-e-ia/rss2.xml",
+        4,
+        "news",
+        _XATAKA,
+        "es",
+    ),
+    "robot_report": Source(
+        "The Robot Report",
+        "https://www.therobotreport.com/feed/",
+        6,
+        "news",
+        re.compile(r"https://www\.therobotreport\.com/[\w-]+/?"),
+        "en",
+        relay=True,
+    ),
+    "willison": Source(
+        "Simon Willison",
+        "https://simonwillison.net/atom/everything/",
+        6,
+        "news",
+        re.compile(r"https://simonwillison\.net/\d{4}/\w+/\d+/[\w-]+/?"),
+        "en",
+    ),
+}
+_HN_URL = re.compile(r"https://news\.ycombinator\.com/item\?id=[0-9]{1,15}")
+COMMUNITY = {"hacker_news": "story", "show_hn": "show_hn"}
+DIGEST.update(
+    {
+        "hacker_news": Source(
+            "Hacker News", "https://hn.algolia.com/api/v1/search", 2, "news", _HN_URL, "en"
+        ),
+        "show_hn": Source(
+            "Show HN", "https://hn.algolia.com/api/v1/search", 2, "news", _HN_URL, "en"
+        ),
+        "github_log": Source(
+            "GitHub Changelog",
+            "https://blog.github.com/changelog/feed/",
+            3,
+            "news",
+            re.compile(r"https://(?:blog\.github\.com|github\.blog)/changelog/[\w-]+/?"),
+            "en",
+        ),
+        "hugging_face": Source(
+            "Hugging Face",
+            "https://huggingface.co/blog/feed.xml",
+            4,
+            "news",
+            re.compile(r"https://huggingface\.co/blog/[\w./-]+"),
+            "en",
+        ),
+        "nvidia_dev": Source(
+            "NVIDIA Developer",
+            "https://developer.nvidia.com/blog/feed/",
+            4,
+            "news",
+            re.compile(r"https://developer\.nvidia\.com/blog/[\w-]+/?"),
+            "en",
+        ),
+        "tech_ai": Source(
+            "TechCrunch",
+            "https://techcrunch.com/category/artificial-intelligence/feed/",
+            3,
+            "news",
+            re.compile(r"https://techcrunch\.com/\d{4}/\d{2}/\d{2}/[\w-]+/?"),
+            "en",
+        ),
+    }
+)
+SOURCES.update(DIGEST)
+
 
 @dataclass
 class Batch:
@@ -133,6 +213,7 @@ class Batch:
     total: int = 0
     unchanged: bool = False
     warnings: list[str] = field(default_factory=list)
+    interest: dict[str, int] = field(default_factory=dict)
 
 
 class FeedError(Exception):
@@ -300,6 +381,15 @@ def _entry(source: Source, key: str, node: ET.Element) -> tuple[Item, bool]:
     if not title or not url.isascii() or not source.articles.fullmatch(url.split("?")[0]):
         raise ValueError("Entrada sin título o enlace autorizado")
     text = _field(node, "encoded", "content", "description", "summary")
+    if source.language:
+        short = _field(node, "description", "summary")
+        # Prefer a full body when it continues the same lead.
+        lead = short.split(" The post ")[0].strip()
+        if not (lead and text.startswith(lead) and len(text) > len(short)):
+            text = short or text
+        if text.startswith(title):
+            text = text[len(title) :].strip()
+        text = re.sub(r" +([.,])", r"\1", text[:2400])
     date = _date(_field(node, "published", "pubdate", "date"))
     dated = date is not None
     work_id = None
@@ -439,19 +529,28 @@ def _enrich(batch: Batch, deadline: float):
     candidates = [
         i
         for i, item in enumerate(batch.items)
-        if item.kind == "lab"
+        if (item.kind == "lab" or item.feed in {"hugging_face", "nvidia_dev"})
         and item.published_at
-        and timedelta(0) <= now - item.published_at <= timedelta(hours=72)
+        and timedelta(0)
+        <= now - item.published_at
+        <= timedelta(hours=72 if item.kind == "lab" else 168)
         and len(item.text) < 600
-        and _TOPIC.search(fold(item.title + " " + item.text))
+        and (_TOPIC.search(fold(item.title + " " + item.text)) or item.feed == "nvidia_dev")
     ]
     # Prefer an evaluated scientific result over generic announcements.
     priority = re.compile(
         r"\b(?:experiment\w*|test\w*|scien\w*|molecul\w*|robot\w*|evaluat\w*|trial\w*|benchmark\w*|physic\w*)\b"
     )
-    candidates.sort(key=lambda i: -len(priority.findall(fold(batch.items[i].text))))
+    from .preferences import title_topics
+
+    candidates.sort(
+        key=lambda i: (
+            -bool(batch.items[i].kind == "news" and title_topics(batch.items[i])),
+            -len(priority.findall(fold(batch.items[i].text))),
+        )
+    )
     tried = 0
-    for index in candidates[:2]:
+    for index in candidates[: 4 if candidates and batch.items[candidates[0]].kind == "news" else 2]:
         if time.monotonic() >= deadline:
             break
         item = batch.items[index]
@@ -477,7 +576,92 @@ def _enrich(batch: Batch, deadline: float):
         batch.warnings.append(f"{tried}/{len(candidates)} originales consultados")
 
 
+def _relay(key, deadline):
+    """Fetch public feed metadata only. Never send profile or publisher validators."""
+    from urllib.parse import quote
+
+    stream = "feed/" + SOURCES[key].url
+    url = "https://feedly.com/v3/streams/contents?streamId=" + quote(stream, safe="") + "&count=15"
+    _, _, raw = _get(url, {}, deadline, 8_000_000)
+    root = ET.Element("rss")
+    channel = ET.SubElement(root, "channel")
+    try:
+        payload = json.loads(raw)
+        if payload["id"] != stream or not isinstance(payload["items"], list):
+            raise ValueError
+        for row in payload["items"][:15]:
+            if row["origin"]["streamId"] != stream:
+                raise ValueError
+            published = datetime.fromtimestamp(row["published"] / 1000, UTC)
+            node = ET.SubElement(channel, "item")
+            for tag, value in (
+                ("title", row["title"]),
+                ("link", row["alternate"][0]["href"]),
+                ("pubDate", published.isoformat()),
+                ("description", row["summary"]["content"]),
+            ):
+                if not isinstance(value, str):
+                    raise ValueError
+                ET.SubElement(node, tag).text = value
+    except (ValueError, KeyError, IndexError, TypeError, OverflowError, OSError) as exc:
+        raise FeedError("Copia de RSS inválida") from exc
+    batch = _parse(key, ET.tostring(root, encoding="utf-8"))
+    batch.warnings.append("RSS vía Feedly · HTTP 403")
+    return batch
+
+
+def discussions(key, raw):
+    """Keep community links on HN. Never request a user-submitted URL."""
+    try:
+        rows = json.loads(raw)["hits"]
+        if not isinstance(rows, list):
+            raise ValueError
+    except (KeyError, ValueError, TypeError) as exc:
+        raise FeedError("Invalid discussion response") from exc
+    batch = Batch(total=len(rows))
+    for row in rows[:100]:
+        if not isinstance(row, dict):
+            continue
+        uid = row.get("objectID")
+        title = row.get("title")
+        if (
+            not isinstance(uid, str)
+            or not re.fullmatch("[0-9]{1,15}", uid)
+            or not isinstance(title, str)
+        ):
+            continue
+        url = "https://news.ycombinator.com/item?id=" + uid
+        date = row.get("created_at")
+        date = _date(date) if isinstance(date, str) else None
+        if not date or not clean(title) or url in batch.interest:
+            continue
+        points = row.get("points")
+        batch.interest[url] = max(0, points) if type(points) is int else 0
+        desc = row.get("story_text")
+        text = clean(desc)[:2400] if isinstance(desc, str) else ""
+        batch.items.append(
+            Item(
+                "hn-" + uid,
+                SOURCES[key].name,
+                "news",
+                date,
+                url,
+                None,
+                clean(title),
+                text,
+                feed=key,
+            )
+        )
+    if not batch.items:
+        raise FeedError("No dated discussions")
+    return batch
+
+
 def fetch(key: str, etag: str = "", modified: str = "", cached: bool = False) -> Batch:
+    if key in COMMUNITY:
+        since = int((datetime.now(UTC) - timedelta(days=7)).timestamp())
+        url = f"{SOURCES[key].url}?tags={COMMUNITY[key]}&numericFilters=created_at_i%3E%3D{since}&hitsPerPage=100"
+        return discussions(key, _get(url, {}, time.monotonic() + 15, 3000000)[2])
     if SOURCES[key].kind == "journal":
         from . import indexes
 
@@ -489,7 +673,12 @@ def fetch(key: str, etag: str = "", modified: str = "", cached: bool = False) ->
         headers["If-Modified-Since"] = modified
     conditional = bool(headers)
     deadline = time.monotonic() + 15
-    status, meta, data = _get(SOURCES[key].url, headers, deadline, 8_000_000)
+    try:
+        status, meta, data = _get(SOURCES[key].url, headers, deadline, 8_000_000)
+    except FeedError as exc:
+        if SOURCES[key].relay and str(exc) == "HTTP 403" and not exc.retry_after:
+            return _relay(key, deadline)
+        raise
     if status == 304:
         if not conditional:
             raise FeedError("HTTP 304 sin copia local válida o validador")

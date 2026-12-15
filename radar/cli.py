@@ -5,19 +5,22 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 from contextlib import closing
 from datetime import UTC, datetime
 
-from . import __version__
+from . import __version__, settings
 from .core import RULE_VERSION, clean
+from .i18n import detect, notice, tr, using
 
 HELP = """RADAR · Hallazgos de inteligencia artificial
 
   radar             Abrir la edición de hoy
   radar --ollama    Redacción local opcional para la edición de hoy
+  radar --lang es   Elegir idioma (auto, es, en)
   radar --offline   Consultar solo el archivo local
   radar pilot       Evaluar nuevas fuentes sin modificar Pliego
   radar sync        Actualizar los canales que correspondan
@@ -36,6 +39,29 @@ Tab abre el índice y las preferencias. Usá n/p para cambiar de página y 1–9
 Las consultas sin terminal no consumen lugares ni marcan lecturas."""
 
 
+HELP_EN = """RADAR · AI research findings
+
+  radar             Open today's edition
+  radar --lang en   Choose a language (auto, es, en)
+  radar --offline   Read the local archive only
+  radar --ollama    Use optional local drafts for today
+  radar sync        Refresh sources that are due
+  radar week        Browse the last seven days
+  radar saved       Read saved stories and withdrawal notices
+  radar follow      Review studies on the watchlist
+  radar stats       See coverage, exclusions and votes
+  radar --version   Show app and editorial rule versions
+  radar why ID      Inspect a selection decision
+  radar demo        Try fictional studies in memory
+  radar pilot       Test additional sources in a separate profile
+  radar compare     Compare modes on synthetic data
+  radar score PATH  Score a blind review
+  radar evaluate    Evaluate JSON from stdin
+
+Tab opens the index and preferences. Use n/p for pages and 1–9 or 0 to read.
+Piped output does not reserve slots or mark stories as read."""
+
+
 def _evaluate():
     from .editorial import evaluate
 
@@ -51,7 +77,7 @@ def _update(home, db, config):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return "Ya hay una actualización en curso."
+            return tr("Ya hay una actualización en curso.", "An update is already running.")
         synchronize(db, config, datetime.now(UTC))
     return ""
 
@@ -64,6 +90,7 @@ def _background():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        env={**os.environ, "RADAR_LANG": tr("es", "en")},
     )
 
 
@@ -142,7 +169,7 @@ def _run(args):
                 live = tty and conf.policy == "base" and Options.load(home).auto
                 if needs and not cached and not live:
                     if tty:
-                        print("Consultando las fuentes…", flush=True)
+                        print(tr("Consultando las fuentes…", "Checking sources…"), flush=True)
                     _update(home, db, conf)
                     now = datetime.now(UTC)
                     needs = []
@@ -158,9 +185,27 @@ def _run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="radar", add_help=False)
+    # Resolve before --help/--version, without creating a profile for demo or help.
+    pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    pre.add_argument("--lang", choices=("auto", "es", "en"))
+    args, _ = pre.parse_known_args()
+    try:
+        lang = detect(args.lang, settings.profile())
+    except (ValueError, OSError) as exc:
+        print("RADAR · " + clean(str(exc)), file=sys.stderr)
+        return 2
+    with using(lang):
+        return _main(pre)
+
+
+def _main(pre):
+    parser = argparse.ArgumentParser(
+        prog="radar", add_help=False, parents=[pre], allow_abbrev=False
+    )
     parser.add_argument(
-        "--version", action="version", version=f"RADAR {__version__} · reglas {RULE_VERSION}"
+        "--version",
+        action="version",
+        version=f"RADAR {__version__} · " + tr("reglas", "rules") + f" {RULE_VERSION}",
     )
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--ollama", action="store_true")
@@ -169,7 +214,7 @@ def main():
     parser.add_argument("id", nargs="?")
     args = parser.parse_args()
     if args.help:
-        print(HELP)
+        print(tr(HELP, HELP_EN))
         return 0
     if (
         (args.ollama and args.command != "today")
@@ -177,7 +222,7 @@ def main():
         not in "today pilot sync week saved follow stats why demo compare score evaluate".split()
         or (args.command in ("why", "score")) != bool(args.id)
     ):
-        print(HELP, file=sys.stderr)
+        print(tr(HELP, HELP_EN), file=sys.stderr)
         return 2
     try:
         if args.command == "evaluate":
@@ -188,5 +233,5 @@ def main():
     except BrokenPipeError:
         return 0
     except (ValueError, OSError, sqlite3.Error, RuntimeError) as error:
-        print("RADAR · " + clean(str(error)), file=sys.stderr)
+        print("RADAR · " + notice(clean(str(error))), file=sys.stderr)
         return 2

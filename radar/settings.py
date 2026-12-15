@@ -20,8 +20,19 @@ deepmind = true
 # ieee_robot = true
 # bair = true
 # msr = true
+# xataka_robots = true
+# xataka_ai = true
+# robot_report = true
+# willison = true
+# hacker_news = true
+# show_hn = true
+# github_log = true
+# hugging_face = true
+# nvidia_dev = true
+# tech_ai = true
 
 [preferences]
+language = "auto"  # auto, en, es
 personalize = true
 semantic = false
 
@@ -58,6 +69,7 @@ class Settings:
     personalize: bool = True
     on_demand: bool = False
     semantic: bool = False
+    language: str = "auto"
 
     @property
     def policy(self):
@@ -85,7 +97,8 @@ def load(home: Path, available) -> Settings:
     preferences = data.get("preferences", {})
     if (
         not isinstance(preferences, dict)
-        or preferences.keys() - {"personalize", "semantic"}
+        or preferences.keys() - {"personalize", "semantic", "language"}
+        or preferences.get("language", "auto") not in ("en", "es", "auto")
         or type(preferences.get("semantic", False)) is not bool
         or type(preferences.get("personalize", True)) is not bool
     ):
@@ -95,7 +108,10 @@ def load(home: Path, available) -> Settings:
         or not isinstance(sources, dict)
         or not isinstance(ollama, dict)
         or ollama.keys()
-        - (Settings.__annotations__.keys() - {"active", "personalize", "on_demand", "semantic"})
+        - (
+            Settings.__annotations__.keys()
+            - {"active", "personalize", "on_demand", "semantic", "language"}
+        )
         or sources.keys() - set(available)
         or any(type(v) is not bool for v in sources.values())
     ):

@@ -21,3 +21,15 @@ jobs:
       - run: NO_COLOR=1 python -m unittest discover
       - run: env -u NO_COLOR TERM=xterm-256color python -m unittest discover
       - run: RADAR_HOME="$(mktemp -d)" python -m radar demo
+      - name: Test a clean installation outside the checkout
+        run: |
+          work=$(mktemp -d)
+          python -m venv "$work/env"
+          "$work/env/bin/python" -m pip install .
+          cd "$work"
+          export RADAR_HOME="$work/profile"
+          radar="$work/env/bin/radar"
+          "$radar" --version | grep -F '4.0.0'
+          "$radar" --lang en demo
+          "$radar" --lang es demo
+          "$radar" --offline

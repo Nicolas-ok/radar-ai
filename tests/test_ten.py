@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from radar.editorial import decide
-from tests.test_archive import NOW, dataset
+from tests.test_archive import NOW, dataset, ready_dataset
 
 
 class Evidence(unittest.TestCase):
@@ -28,7 +28,9 @@ class Evidence(unittest.TestCase):
 
 def eleven():
     return [
-        replace(dataset()[i % 6], work_id=f"trial:{i}", url=f"https://example.org/{i}", id=str(i))
+        replace(
+            ready_dataset()[i % 6], work_id=f"trial:{i}", url=f"https://example.org/{i}", id=str(i)
+        )
         for i in range(11)
     ]
 

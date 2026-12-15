@@ -5,6 +5,8 @@ import textwrap
 import unicodedata
 
 from .core import clean, fold
+from .i18n import english, tr
+from .i18n import label as translated
 from .preferences import topics
 from .reader import _focus, _label, _style, _title, clip, detail, reading_text
 
@@ -25,26 +27,49 @@ def fit(text, width):
 def profile(db, options):
     prefs = db.preferences()
     votes = db.conn.execute("SELECT count(*) FROM works WHERE vote<>0").fetchone()[0]
-    lines = ["Lectura", ""]
+    lines = [tr("Lectura", "Reading"), ""]
+    yes = tr("sí", "yes")
     for key, label, value in (
-        ("a", "Avisos de hallazgos afines", options.alerts),
-        ("r", "Actualizar mientras leo", options.auto),
-        ("c", "Título original en portada", options.context),
+        ("a", tr("Avisos de hallazgos afines", "Alerts for matching stories"), options.alerts),
+        ("r", tr("Actualizar mientras leo", "Refresh while reading"), options.auto),
+        ("c", tr("Título original en portada", "Original title on front page"), options.context),
     ):
-        lines.append(f"{key}   {label:<29} {'sí' if value else 'no'}")
-    lines += ["", f"Mis temas · {votes} votos locales"]
+        lines.append(f"{key}   {label:<29} {yes if value else 'no'}")
+    lines += [
+        "",
+        (f"My topics · {votes} local votes" if english() else f"Mis temas · {votes} votos locales"),
+    ]
     if not db.personalize:
-        lines.append("Personalización desactivada en config.toml")
+        lines.append(
+            tr(
+                "Personalización desactivada en config.toml",
+                "Personalization disabled in config.toml",
+            )
+        )
     elif not prefs.voted:
-        lines.append("Votá con + o − para orientar las próximas ediciones.")
+        lines.append(
+            tr(
+                "Votá con + o − para orientar las próximas ediciones.",
+                "Vote with + or − to shape future editions.",
+            )
+        )
     else:
         lines.append("")
         for label, value in prefs.scores():
-            lines.append(f"{value:+.2f}   {label}")
-        lines += ["", "Un valor positivo da más prioridad al tema. Uno negativo la reduce."]
+            lines.append(f"{value:+.2f}   {translated(label)}")
+        lines += [
+            "",
+            tr(
+                "Un valor positivo da más prioridad al tema. Uno negativo la reduce.",
+                "Positive scores raise a topic's priority. Negative scores lower it.",
+            ),
+        ]
     lines += [
         "",
-        "Tus votos quedan en este equipo. Los cambios se aplican a los próximos lugares libres.",
+        tr(
+            "Tus votos quedan en este equipo. Los cambios se aplican a los próximos lugares libres.",
+            "Votes stay on this device. Changes apply to the next available slots.",
+        ),
     ]
     return lines
 
@@ -73,7 +98,7 @@ def pair(left, right, width, styled, left_code="", right_code="2"):
 
 def _proof(d):
     # Only use direct evidence. A second source is not a replication.
-    if d.status == "withdrawn":
+    if d.status == "withdrawn" or d.primary.kind == "news":
         return "—"
     text = fold(d.passage)
     if re.search(r"\b(?:not|never|without|future work|planned|proposed trial)\b", text):
@@ -157,6 +182,12 @@ def _headline(card, info):
     title = clean(_title(card, info))
     if not info or d.status == "withdrawn" or info.get("uncertain") or info.get("purpose_only"):
         return title
+    if info.get("headline"):
+        return clean(info["headline"])
+    if english():
+        if (info.get("family") or "?" in title) and (finding := reading_text(info)):
+            return re.split(r"(?<=[.!?])\s+", clean(finding))[0].rstrip(".")
+        return title
     if " · " in title:
         subject, claim = title.split(" · ", 1)
         if not subject.startswith(("Una ", "Un ", "El ", "La ")):
@@ -210,9 +241,11 @@ def _columns(fields, width, styled):
         for i, line in enumerate(_paragraph(clean(value), min(76, width - 22))):
             caption = label if not i else ""
             lines.append(
-                _style(f"{caption:<16}", "1;33" if label == "Hallazgo" else "0", styled)
+                _style(
+                    f"{caption:<16}", "1;33" if label in ("Hallazgo", "Finding") else "0", styled
+                )
                 + "    "
-                + _style(line, "1" if label == "Hallazgo" else "0", styled)
+                + _style(line, "1" if label in ("Hallazgo", "Finding") else "0", styled)
             )
     return lines
 
@@ -243,18 +276,18 @@ def cover(
     focus = idx - start
     wide = width >= 62
     roomy = rows >= 21
-    status = clean(header).replace("fuentes", "canales")
+    status = clean(header).replace(tr("fuentes", "sources"), tr("canales", "channels"))
     if date and wide:
-        status = status.replace(" ".join(date.split()[1:3]) + " · ", "")
+        status = status.replace(" ".join(date.split()[1:3]).rstrip(",") + " · ", "")
     status = re.sub(r"(\d\d:\d\d) (?!·)", r"\1 · ", status)
     if not wide:
         status = (
-            status.replace("Actualizado ", "")
-            .replace("con avisos", "avisos")
-            .replace("Cobertura parcial", "Parcial")
-            .replace(" canales", "")
+            status.replace(tr("Actualizado ", "Updated "), "")
+            .replace(tr("con avisos", "with notices"), tr("avisos", "notices"))
+            .replace(tr("Cobertura parcial", "Partial coverage"), tr("Parcial", "Partial"))
+            .replace(tr(" canales", " channels"), "")
         )
-    name = "RADAR / " + SECTIONS[mode]
+    name = "RADAR / " + translated(SECTIONS[mode])
     if cells(name) + cells(status) + 1 > width:
         name = "RADAR"
     if date and cells(name) + cells(date) + cells(status) + 6 < width:
@@ -272,17 +305,27 @@ def cover(
         lines.append("")
     weekly = len(recap)
     daily = total - weekly
-    section = f"{SECTIONS[mode]} · {total}"
+    section = f"{translated(SECTIONS[mode])} · {total}"
     if mode == "today":
-        section = f"Hoy · {daily} " + ("nuevo" if daily == 1 else "nuevos")
+        section = (f"Today · {daily} " if english() else f"Hoy · {daily} ") + (
+            tr("nuevo", "new") if daily == 1 else tr("nuevos", "new")
+        )
         if weekly and not daily:
-            section = f"De la semana · {weekly} · sin novedades hoy"
+            section = (
+                f"This week · {weekly} · nothing new today"
+                if english()
+                else f"De la semana · {weekly} · sin novedades hoy"
+            )
     if label:
         section += " · " + label
     elif group and all(c.read for c in group):
-        section += " · " + ("Edición leída" if total == len(group) else "Página leída")
+        section += " · " + (
+            tr("Edición leída", "Edition read")
+            if total == len(group)
+            else tr("Página leída", "Page read")
+        )
     if mode == "follow":
-        section += " · en revisión"
+        section += tr(" · en revisión", " · under review")
     boundary = next((n for n, c in enumerate(group) if c.key in recap), None)
     split = boundary is not None and weekly != total
     columns = width >= 74 and bool(group)
@@ -293,7 +336,7 @@ def cover(
         label_width = title_width if first else width - gutter
         line = " " * gutter + _cell(name, max(1, label_width))
         if first and columns:
-            line += "   " + _cell("Tema", topic_width) + "   Prueba"
+            line += "   " + _cell(tr("Tema", "Topic"), topic_width) + tr("   Prueba", "   Test")
         lines.append(_style(line.rstrip(), "1", styled))
 
     if boundary != 0 or not split:
@@ -302,7 +345,9 @@ def cover(
         if n == boundary and split:
             if spacious and n:
                 lines.append("")
-            heading(f"De la semana · {weekly}", first=n == 0)
+            heading(
+                (f"This week · {weekly}" if english() else f"De la semana · {weekly}"), first=n == 0
+            )
         active = n == focus
         prefix = ("›" if active else " ") + f"{n + 1:02}"
         mark = {1: "+", -1: "−", 0: ""}[card.vote] or (
@@ -316,9 +361,9 @@ def cover(
         if columns:
             right = (
                 "   "
-                + _cell(_topic(card.decision.primary), topic_width)
+                + _cell(translated(_topic(card.decision.primary)), topic_width)
                 + "   "
-                + _cell(_proof(card.decision), 11)
+                + _cell(translated(_proof(card.decision)), 11)
             )
         if active:
             line = prefix + (mark or " ") + gap + title + right
@@ -340,25 +385,30 @@ def cover(
         info = briefs[focus] or {}
         indent = "    " if wide else ""
         body = min(84, width - len(indent))
-        text = reading_text(info) or "Extracto original · " + _focus(d.passage)
+        text = reading_text(info) or tr("Extracto original · ", "Original excerpt · ") + _focus(
+            d.passage
+        )
         caution = info.get("limit", "")
         if d.status == "withdrawn":
-            text = "La fuente retiró este resultado. Abrí la ficha para consultar el aviso."
+            text = tr(
+                "La fuente retiró este resultado. Abrí la ficha para consultar el aviso.",
+                "The source withdrew this finding. Open the story for details.",
+            )
             caution = ""
         elif not caution:
             caution = next((x.partition(" · ")[2] for x in d.reasons if x.startswith("Límite")), "")
         src = clean(d.primary.source).split(",")[0]
         kind = _label(card).split(" · ")[0]
         if kind == "preprint":
-            kind = "estudio preliminar"
+            kind = tr("estudio preliminar", "preliminary study")
         flags = [
             s
             for s, active in (
-                ("Leído", card.read),
-                ("Guardado", card.saved),
-                ("Actualizado", card.changed),
-                ("Voto +", card.vote == 1),
-                ("Voto −", card.vote == -1),
+                (tr("Leído", "Read"), card.read),
+                (tr("Guardado", "Saved"), card.saved),
+                (tr("Actualizado", "Updated"), card.changed),
+                (tr("Voto +", "Vote +"), card.vote == 1),
+                (tr("Voto −", "Vote −"), card.vote == -1),
             )
             if active
         ]
@@ -373,16 +423,25 @@ def cover(
             lines.append(_anchor(card, info, idx, total, width, styled))
         room = max(1, rows - len(lines) - 2)
         fields = [
-            ("Hallazgo" if not info.get("purpose_only") else "Pregunta", text),
-            ("Límite", caution),
-            ("Fuente", meta),
+            (
+                tr("Extracto", "Excerpt")
+                if info.get("news")
+                else tr("Hallazgo", "Finding")
+                if not info.get("purpose_only")
+                else tr("Pregunta", "Question"),
+                text,
+            ),
+            (tr("Límite", "Limit"), caution),
+            (tr("Fuente", "Source"), meta),
         ]
         expanded = _columns(fields, width, styled) if spacious else []
         if expanded and len(expanded) <= room:
             lines.extend(expanded)
         else:
             limit_lines = (
-                textwrap.wrap("Límite · " + clean(caution), body) if caution and room >= 3 else []
+                textwrap.wrap(tr("Límite · ", "Limit · ") + clean(caution), body)
+                if caution and room >= 3
+                else []
             )
             budget = max(1, room - 1 - min(len(limit_lines), max(0, room - 2)))
             preview = textwrap.wrap(clean(text), body, max_lines=budget, placeholder="…") or [""]
@@ -390,7 +449,10 @@ def cover(
             remaining = room - 1 - len(preview)
             if limit_lines and remaining:
                 for part in textwrap.wrap(
-                    "Límite · " + clean(caution), body, max_lines=remaining, placeholder="…"
+                    tr("Límite · ", "Limit · ") + clean(caution),
+                    body,
+                    max_lines=remaining,
+                    placeholder="…",
                 ):
                     lines.append(indent + clip(part, body))
             if room >= 2:
@@ -398,9 +460,18 @@ def cover(
     else:
         if not label:
             empty = {
-                "saved": "Todavía no guardaste noticias. Pulsá g sobre una historia para volver a leerla acá.",
-                "follow": "No hay estudios en seguimiento. Acá aparecen hallazgos que necesitan más evidencia.",
-                "week": "No hay historias en el archivo de los últimos siete días.",
+                "saved": tr(
+                    "Todavía no guardaste noticias. Pulsá g sobre una historia para volver a leerla acá.",
+                    "No saved stories yet. Press g on a story to save it here.",
+                ),
+                "follow": tr(
+                    "No hay estudios en seguimiento. Acá aparecen hallazgos que necesitan más evidencia.",
+                    "Nothing on the watchlist yet. Studies that need more evidence will appear here.",
+                ),
+                "week": tr(
+                    "No hay historias en el archivo de los últimos siete días.",
+                    "No stories in the archive for the last seven days.",
+                ),
             }.get(mode, empty)
         indent = " " * gutter if wide else ""
         lines.extend(
@@ -410,27 +481,51 @@ def cover(
         (
             k
             for k in (
-                "↑↓ elegir    Enter leer    g guardar    +/− votar    / buscar    ? ayuda    q salir",
-                "↑↓ elegir  Enter leer  g guardar  +/− votar  / buscar  ? ayuda  q salir",
-                "↑↓ elegir  Enter leer  / buscar  ? ayuda  q salir",
-                "↑↓  Enter leer  / buscar  ?  q salir",
+                tr(
+                    "↑↓ elegir    Enter leer    g guardar    +/− votar    / buscar    ? ayuda    q salir",
+                    "↑↓ select    Enter read    g save    +/− vote    / search    ? help    q quit",
+                ),
+                tr(
+                    "↑↓ elegir  Enter leer  g guardar  +/− votar  / buscar  ? ayuda  q salir",
+                    "↑↓ select  Enter read  g save  +/− vote  / search  ? help  q quit",
+                ),
+                tr(
+                    "↑↓ elegir  Enter leer  / buscar  ? ayuda  q salir",
+                    "↑↓ select  Enter read  / search  ? help  q quit",
+                ),
+                tr("↑↓  Enter leer  / buscar  ?  q salir", "↑↓  Enter read  / search  ?  q quit"),
             )
             if len(k) <= width
         ),
-        "Enter leer  ? ayuda  q",
+        tr("Enter leer  ? ayuda  q", "Enter read  ? help  q"),
     )
     if not group:
-        keys = "b quitar filtro  f cambiar  q salir" if label else "Tab índice  ? ayuda  q salir"
+        keys = (
+            tr("b quitar filtro  f cambiar  q salir", "b clear filter  f change  q quit")
+            if label
+            else tr("Tab índice  ? ayuda  q salir", "Tab index  ? help  q quit")
+        )
         if not label and width >= 43:
-            keys = ("b volver  " if mode != "today" else "s fuentes  ") + keys
+            keys = (
+                tr("b volver  ", "b back  ")
+                if mode != "today"
+                else tr("s fuentes  ", "s sources  ")
+            ) + keys
     if label and "/ " in label:
         keys = (
-            "b quitar búsqueda   / editar   Enter leer   ? ayuda   q salir"
+            tr(
+                "b quitar búsqueda   / editar   Enter leer   ? ayuda   q salir",
+                "b clear search   / edit   Enter read   ? help   q quit",
+            )
             if width >= 63
-            else "b quitar búsqueda  ? ayuda  q salir"
+            else tr("b quitar búsqueda  ? ayuda  q salir", "b clear search  ? help  q quit")
         )
     if len(keys) > width:
-        keys = "b volver  ? ayuda  q" if label or mode != "today" else "Tab índice  ? ayuda  q"
+        keys = (
+            tr("b volver  ? ayuda  q", "b back  ? help  q")
+            if label or mode != "today"
+            else tr("Tab índice  ? ayuda  q", "Tab index  ? help  q")
+        )
     footer = fit(message or keys, width)
     if not message and styled:
         footer = re.sub(
@@ -508,38 +603,42 @@ def _index(current, width, room, styled):
     for i, (name, hint) in enumerate(zip(SECTIONS.values(), _DESCRIPTIONS, strict=True)):
         if i == current:
             selected = len(body)
-        line = ("› " if i == current else "  ") + f"{i + 1:02}    {name}"
+        line = ("› " if i == current else "  ") + f"{i + 1:02}    {translated(name)}"
         body.append(_style(fit(line, width), "1;33" if i == current else "1", styled))
         if tall:
-            body.append(" " * 8 + _style(fit(hint, width - 8), "0", styled))
+            body.append(" " * 8 + _style(fit(translated(hint), width - 8), "0", styled))
         if room >= 10:
             body.append("")
     return body, max(0, selected - room + 1)
 
 
 def _guide(width, styled):
-    body = [_style("Símbolos de portada", "1;33", styled)]
+    body = [_style(tr("Símbolos de portada", "Front page symbols"), "1;33", styled)]
     for mark, label in (
-        ("›", "Seleccionada"),
-        ("+", "Votaste útil"),
-        ("−", "Votaste irrelevante"),
-        ("*", "Guardada"),
-        ("·", "Leída"),
-        ("—", "Tema o prueba sin identificar"),
+        ("›", tr("Seleccionada", "Selected")),
+        ("+", tr("Votaste útil", "Voted useful")),
+        ("−", tr("Votaste irrelevante", "Voted irrelevant")),
+        ("*", tr("Guardada", "Saved")),
+        ("·", tr("Leída", "Read")),
+        ("—", tr("Tema o prueba sin identificar", "Unknown topic or test")),
     ):
         lines = textwrap.wrap(f"{mark}  {label}", width)
         body.append(_style(mark, "1;33" if mark in "›+−" else "1", styled) + lines[0][1:])
         body.extend(lines[1:])
     body.extend(
         textwrap.wrap(
-            "El voto reemplaza al asterisco y al punto. El asterisco reemplaza al punto.",
+            tr(
+                "El voto reemplaza al asterisco y al punto. El asterisco reemplaza al punto.",
+                "Votes take precedence over the star and dot. The star takes precedence over the dot.",
+            ),
             width,
         )
     )
     body.append("")
     for name, items in _HELP:
-        body.append(_style(name, "1;33", styled))
+        body.append(_style(translated(name), "1;33", styled))
         for key, description in items:
+            key, description = translated(key), translated(description)
             if width < 26:
                 body.extend(textwrap.wrap(key + "  " + description, width))
                 continue
@@ -547,7 +646,13 @@ def _guide(width, styled):
                 body.append(_style(f"{key if not i else '':<14}", "1", styled) + line)
         body.append("")
     body.extend(
-        textwrap.wrap("Los votos quedan en este equipo. NO_COLOR=1 desactiva el color.", width)
+        textwrap.wrap(
+            tr(
+                "Los votos quedan en este equipo. NO_COLOR=1 desactiva el color.",
+                "Votes stay on this device. NO_COLOR=1 turns off color.",
+            ),
+            width,
+        )
     )
     return body
 
@@ -574,6 +679,7 @@ _HEADINGS = {
 
 def _document(view, lines, width, styled):
     body = []
+    headings = {translated(h) for h in _HEADINGS}
     for i, value in enumerate(lines):
         if not value:
             if body and body[-1]:
@@ -596,7 +702,7 @@ def _document(view, lines, width, styled):
                         width,
                         styled,
                         "1",
-                        "1;33" if state == "sí" else "0",
+                        "1;33" if state in ("sí", "yes") else "0",
                     )
                 )
                 continue
@@ -606,7 +712,7 @@ def _document(view, lines, width, styled):
                 body.append(
                     pair(
                         topic,
-                        score.replace(".", ",").replace("-", "−"),
+                        (score if english() else score.replace(".", ",")).replace("-", "−"),
                         width,
                         styled,
                         "",
@@ -614,10 +720,12 @@ def _document(view, lines, width, styled):
                     )
                 )
                 continue
-        if view == "evidence" and re.match(r"^(?:Pasaje [0-9]+|Título) · ", value):
+        if view == "evidence" and re.match(
+            r"^(?:(?:Pasaje|Passage) [0-9]+|Título|Title) · ", value
+        ):
             label, _, value = value.partition(" · ")
             body.extend(["", _style(clip(label, width), "1;33", styled)])
-        if value in _HEADINGS or value.startswith("Mis temas · "):
+        if value in headings or value.startswith(tr("Mis temas · ", "My topics · ")):
             code = "1;33"
         elif i == 1 and view in ("detail", "evidence", "why"):
             code = "1"
@@ -639,7 +747,10 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
     else:
         if view in ("detail", "evidence"):
             lines = detail(card, brief, view == "evidence")
-            lines[0] = lines[0].replace("preprint · resultado preliminar", "Estudio preliminar")
+            lines[0] = lines[0].replace(
+                tr("preprint · resultado preliminar", "preprint · preliminary result"),
+                tr("Estudio preliminar", "Preliminary study"),
+            )
             if view == "evidence" and brief and brief.get("evidence"):
                 lines = [line for line in lines if not line.startswith("Original · ")]
         if view == "why":
@@ -647,11 +758,15 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
         body = _document(view, lines, measure, styled)
     last = max(0, len(body) - room)
     offset = min(offset, last)
-    title = _PAGES[view]
+    title = translated(_PAGES[view])
     progress = f"{offset + 1}–{min(offset + room, len(body))} / {len(body)}" if last else ""
     if view == "menu":
         progress = f"{menu + 1:02} / {len(SECTIONS):02}"
-    path = f"   /   {SECTIONS[mode]}   /   " if view in ("detail", "evidence", "why") else "   /   "
+    path = (
+        f"   /   {translated(SECTIONS[mode])}   /   "
+        if view in ("detail", "evidence", "why")
+        else "   /   "
+    )
     brand = "RADAR" + path if span >= 64 else ""
     top = pair(brand + title, progress, span, styled, "", "1;33")
     if brand:
@@ -667,28 +782,47 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
     if wide:
         header = ["", *header, "", ""]
     actions = {
-        "menu": "↑↓ elegir   Enter abrir   1–5 sección   Tab volver   q salir",
-        "list": "a avisos   r actualización   c contexto   b volver   ? ayuda   q salir",
-        "detail": "b volver   e evidencia   i criterio   c claridad   g guardar   +/− votar   o original   q salir",
-        "evidence": "b volver   o original   ? ayuda   q salir",
-        "sources": "b volver   r actualizar   ? ayuda   q salir",
-        "why": "b volver   e evidencia   ? ayuda   q salir",
-        "help": "b volver   Tab índice   q salir",
+        "menu": tr(
+            "↑↓ elegir   Enter abrir   1–5 sección   Tab volver   q salir",
+            "↑↓ select   Enter open   1–5 section   Tab back   q quit",
+        ),
+        "list": tr(
+            "a avisos   r actualización   c contexto   b volver   ? ayuda   q salir",
+            "a alerts   r refresh   c context   b back   ? help   q quit",
+        ),
+        "detail": tr(
+            "b volver   e evidencia   i criterio   c claridad   g guardar   +/− votar   o original   q salir",
+            "b back   e evidence   i criteria   c clarity   g save   +/− vote   o original   q quit",
+        ),
+        "evidence": tr(
+            "b volver   o original   ? ayuda   q salir", "b back   o original   ? help   q quit"
+        ),
+        "sources": tr(
+            "b volver   r actualizar   ? ayuda   q salir", "b back   r refresh   ? help   q quit"
+        ),
+        "why": tr(
+            "b volver   e evidencia   ? ayuda   q salir", "b back   e evidence   ? help   q quit"
+        ),
+        "help": tr("b volver   Tab índice   q salir", "b back   Tab index   q quit"),
     }
     hints = actions[view]
     if last and view != "menu":
-        hints = "n/p página   " + hints
+        hints = tr("n/p página   ", "n/p page   ") + hints
     if len(hints) > span and view == "detail" and span >= 64:
-        hints = (
-            "n/p página   " if last else ""
-        ) + "b volver   e evidencia   i criterio   ? ayuda   q salir"
+        hints = (tr("n/p página   ", "n/p page   ") if last else "") + tr(
+            "b volver   e evidencia   i criterio   ? ayuda   q salir",
+            "b back   e evidence   i criteria   ? help   q quit",
+        )
     if len(hints) > span and view == "list" and span >= 38:
-        hints = ("n/p  " if last else "") + "a avisos  r auto  c contexto  b volver"
+        hints = ("n/p  " if last else "") + tr(
+            "a avisos  r auto  c contexto  b volver", "a alerts  r auto  c context  b back"
+        )
     if len(hints) > span:
         hints = (
-            "↑↓ elegir  Enter abrir  b volver"
+            tr("↑↓ elegir  Enter abrir  b volver", "↑↓ select  Enter open  b back")
             if view == "menu"
-            else ("n/p página  " if last else "") + "b volver  ? ayuda  q salir"
+            else (tr("n/p página  ", "n/p page  ") if last else "")
+            + tr("b volver  ? ayuda  q salir", "b back  ? help  q quit")
         )
     footer = fit(message or hints, span)
     if styled and not message:

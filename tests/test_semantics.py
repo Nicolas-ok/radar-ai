@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from radar import semantic, settings
 from radar.archive import Archive
-from radar.castellano import brief
+from radar.castellano import brief, edition_brief
 from tests.test_plain import decision
 
 
@@ -72,7 +72,7 @@ class Semantic(TestCase):
     def test_missing_runtime(self):
         with patch("radar.semantic.ROOT", Path("/nonexistent.example")):
             self.db.prepare([self.d], True)
-            self.assertEqual(self.db.reading(self.d), brief(self.d))
+            self.assertEqual(self.db.reading(self.d), edition_brief(self.d))
 
     @patch("radar.semantic.infer", return_value=[("design", 0.91, 0.28)])
     def test_similarity_alone_is_not_evidence(self, _):

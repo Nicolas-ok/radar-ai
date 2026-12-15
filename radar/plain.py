@@ -3,6 +3,9 @@
 import re
 from dataclasses import dataclass
 
+from .english import measurement
+from .i18n import english, label, tr
+
 
 @dataclass(frozen=True)
 class Measure:
@@ -178,14 +181,18 @@ def extract(sentence, units):
         down = verb.startswith(("reduc", "lower"))
         if metric == "error rate" and verb.startswith("improv"):
             return
-        verb = "bajó" if down else "subió"
-        points = value.replace(".", ",") + " puntos porcentuales"
-        name = MEASURES[metric].name
+        verb = tr("bajó", "fell by") if down else tr("subió", "rose by")
+        points = value.replace(".", tr(",", ".")) + tr(" puntos porcentuales", " percentage points")
+        name = measurement(metric, MEASURES[metric]).name
         return Finding(
             metric,
             sentence,
             f"{name} {verb} {points}.",
-            f"Al comparar los dos porcentajes, {name.lower()} {verb} {points}.",
+            (
+                f"Compared with the baseline, {name.lower()} {verb} {points}."
+                if english()
+                else f"Al comparar los dos porcentajes, {name.lower()} {verb} {points}."
+            ),
             points,
             form="points",
         )
@@ -193,26 +200,42 @@ def extract(sentence, units):
         a, b = m.groups()
         if not 0 < float(a) <= float(b) <= 100:
             return
-        a, b = a.replace(".", ","), b.replace(".", ",")
+        a, b = a.replace(".", tr(",", ".")), b.replace(".", tr(",", "."))
         return Finding(
             "error",
             sentence,
-            f"El error medio fue entre un {a}% y un {b}% menor que el de la referencia.",
-            f"El error medio bajó entre un {a}% y un {b}%.",
-            f"{a}–{b}% menos",
+            (
+                f"Average error was {a}% to {b}% lower than the baseline."
+                if english()
+                else f"El error medio fue entre un {a}% y un {b}% menor que el de la referencia."
+            ),
+            (
+                f"Average error fell by {a}% to {b}%."
+                if english()
+                else f"El error medio bajó entre un {a}% y un {b}%."
+            ),
+            (f"{a}–{b}% less" if english() else f"{a}–{b}% menos"),
         )
     if m := DIRECT.search(s):
         metric, a, b = m.groups()
         if metric not in RATES or "up to" in s or max(float(a), float(b)) > 100:
             return
-        a, b = a.replace(".", ","), b.replace(".", ",")
-        name = MEASURES[metric].name
+        a, b = a.replace(".", tr(",", ".")), b.replace(".", tr(",", "."))
+        name = measurement(metric, MEASURES[metric]).name
         return Finding(
             metric,
             sentence,
-            f"{name} fue del {a}%, frente al {b}% de la referencia.",
-            f"{name} fue del {a}%. La referencia registró un {b}%.",
-            f"{a}% frente a {b}%",
+            (
+                f"{name} was {a}%, compared with {b}% for the baseline."
+                if english()
+                else f"{name} fue del {a}%, frente al {b}% de la referencia."
+            ),
+            (
+                f"{name} was {a}%. The baseline was {b}%."
+                if english()
+                else f"{name} fue del {a}%. La referencia registró un {b}%."
+            ),
+            (f"{a}% vs. {b}%" if english() else f"{a}% frente a {b}%"),
         )
     if m := PAIR.search(s):
         if len(re.findall(r"\bfrom \d", s)) > 1 or re.search(
@@ -239,19 +262,31 @@ def extract(sentence, units):
         ):
             return
         suffix = "%" if v == "%" else " " + units[v]
-        a, b = a.replace(".", ","), b.replace(".", ",")
+        a, b = a.replace(".", tr(",", ".")), b.replace(".", tr(",", "."))
         left = a + ("%" if v == "%" else "")
         right = b + suffix
-        name = MEASURES[metric].name
+        name = measurement(metric, MEASURES[metric]).name
         return Finding(
             metric,
             sentence,
             (
-                f"El sistema completó el {right} de las tareas, frente al {left} de la referencia."
+                (
+                    f"The system completed {right} of tasks, compared with {left} for the baseline."
+                    if english()
+                    else f"El sistema completó el {right} de las tareas, frente al {left} de la referencia."
+                )
                 if metric == "success rate"
-                else f"{name} pasó de {left} a {right}."
+                else (
+                    f"{name} went from {left} to {right}."
+                    if english()
+                    else f"{name} pasó de {left} a {right}."
+                )
             ),
-            f"{name} era de {a + suffix}. En la comparación pasó a {right}.",
+            (
+                f"{name} was {a + suffix}. In the comparison it reached {right}."
+                if english()
+                else f"{name} era de {a + suffix}. En la comparación pasó a {right}."
+            ),
             f"{left} → {right}",
             form="pair",
         )
@@ -260,22 +295,34 @@ def extract(sentence, units):
         if re.match(r"\s*(?:-|–|to|and|or)\s*\d", s[m.end() :]):
             return
         down = verb.startswith(("reduc", "cut", "lower"))
-        amount = value.replace(".", ",")
+        amount = value.replace(".", tr(",", "."))
         if float(value) <= 0 or ("up to" in s and not maximum):
             return
         if unit != "%":
             if metric != "throughput" or down or float(value) <= 1:
                 return
-            factor = ("hasta " if maximum else "") + amount + " veces"
+            factor = (tr("hasta ", "up to ") if maximum else "") + amount + tr(" veces", " times")
             return Finding(
                 metric,
                 sentence,
                 (
-                    f"En el tiempo que antes llevaba hacer una evaluación, el sistema pudo hacer {'hasta ' if maximum else ''}{amount}."
+                    (
+                        f"In the time it took to run one evaluation, the system ran {factor.removesuffix(' times')}."
+                        if english()
+                        else f"En el tiempo que antes llevaba hacer una evaluación, el sistema pudo hacer {'hasta ' if maximum else ''}{amount}."
+                    )
                     if "evaluation throughput" in s
-                    else f"En el mismo tiempo, el sistema procesó {factor} el volumen de trabajo de referencia."
+                    else (
+                        f"In the same time, the system processed {factor} the baseline workload."
+                        if english()
+                        else f"En el mismo tiempo, el sistema procesó {factor} el volumen de trabajo de referencia."
+                    )
                 ),
-                f"El volumen de trabajo se multiplicó por {factor.removesuffix(' veces')} en el mismo tiempo.",
+                (
+                    f"The system handled {factor} as much work in the same time."
+                    if english()
+                    else f"El volumen de trabajo se multiplicó por {factor.removesuffix(' veces')} en el mismo tiempo."
+                ),
                 factor,
                 bool(maximum),
                 form="factor",
@@ -287,14 +334,18 @@ def extract(sentence, units):
             and metric not in ("accuracy", "success rate", "throughput")
         ):
             return
-        sign = "bajó" if down else "subió"
-        amount = ("hasta un " if maximum else "un ") + amount + "%"
+        sign = tr("bajó", "fell by") if down else tr("subió", "rose by")
+        amount = (tr("hasta un ", "up to ") if maximum else tr("un ", "")) + amount + "%"
         return Finding(
             metric,
             sentence,
-            f"{MEASURES[metric].name} {sign} {amount}.",
-            f"En la prueba, {MEASURES[metric].name.lower()} {sign} {amount} frente a la referencia.",
-            amount + (" menos" if down else " más"),
+            f"{measurement(metric, MEASURES[metric]).name} {sign} {amount}.",
+            (
+                f"In the test, {measurement(metric, MEASURES[metric]).name.lower()} {sign} {amount} compared with the baseline."
+                if english()
+                else f"En la prueba, {measurement(metric, MEASURES[metric]).name.lower()} {sign} {amount} frente a la referencia."
+            ),
+            amount + (tr(" menos", " less") if down else tr(" más", " more")),
             bool(maximum),
             form="relative",
         )
@@ -338,6 +389,7 @@ def heading(d, found, measure):
     if not topic:
         topic = next(iter(topics(d.primary)), None)
     if topic:
+        topic = label(topic)
         title = topic + " · " + measure.question
         if len(title) <= 72:
             return title
@@ -352,47 +404,96 @@ def compose(d, units):
         found = extract(sentence, units)
         if not found:
             continue
-        measure = MEASURES[found.metric]
-        scope = "La comparación solo cubre las condiciones de esta prueba."
+        measure = measurement(found.metric, MEASURES[found.metric])
+        scope = tr(
+            "La comparación solo cubre las condiciones de esta prueba.",
+            "The comparison covers only the conditions tested.",
+        )
         if re.search(r"\bsimulat(?:ed|ion|ions|or)\b", sentence, re.I):
-            scope = "El resultado se obtuvo en una simulación. Falta comprobarlo fuera de ella."
+            scope = tr(
+                "El resultado se obtuvo en una simulación. Falta comprobarlo fuera de ella.",
+                "The test ran in a simulation. The result still needs to be checked in the real world.",
+            )
         elif re.search(r"\binternal\b", sentence, re.I):
-            scope = "El equipo usó pruebas internas. El resultado podría cambiar en otras organizaciones."
+            scope = tr(
+                "El equipo usó pruebas internas. El resultado podría cambiar en otras organizaciones.",
+                "The test was internal. Other organizations may see different results.",
+            )
         if found.maximum:
-            scope = "Es el máximo que informaron los autores. No indica el promedio. " + scope
+            scope = (
+                tr(
+                    "Es el máximo que informaron los autores. No indica el promedio. ",
+                    "This is the highest reported value, not the average. ",
+                )
+                + scope
+            )
         title = heading(d, found, measure)
         context = measure.meaning
         use = measure.use
         result = found.result
         if found.metric == "success rate" and found.form == "pair":
-            context = "Una tarea puede exigir varios pasos. Que el sistema acierte en uno de ellos no garantiza que termine el trabajo."
+            context = tr(
+                "Una tarea puede exigir varios pasos. Que el sistema acierte en uno de ellos no garantiza que termine el trabajo.",
+                "A task may take several steps. Getting one step right does not guarantee that the system will finish the job.",
+            )
             if re.search(r"\bcloud[- ]management\b", sentence, re.I):
                 title = (
-                    "Una IA completó más tareas en la nube"
+                    tr("Una IA completó más tareas en la nube", "AI completed more cloud tasks")
                     if re.search(r"\bimproves (?:full[- ])?success rate from", sentence, re.I)
-                    else "¿Cuántas tareas en la nube completó el sistema?"
+                    else tr(
+                        "¿Cuántas tareas en la nube completó el sistema?",
+                        "How many cloud tasks did the system complete?",
+                    )
                 )
-                context = "Para gestionar servicios en la nube, una IA puede tener que elegir entre muchas operaciones. Elegir bien una sola vez no alcanza si falla un paso posterior."
-                use = "Podría ayudar a decidir qué tareas de administración conviene automatizar y cuáles requieren supervisión."
+                context = tr(
+                    "Para gestionar servicios en la nube, una IA puede tener que elegir entre muchas operaciones. Elegir bien una sola vez no alcanza si falla un paso posterior.",
+                    "Managing cloud services can require a series of decisions. One correct choice is not enough if a later step fails.",
+                )
+                use = tr(
+                    "Podría ayudar a decidir qué tareas de administración conviene automatizar y cuáles requieren supervisión.",
+                    "This could help choose which administrative tasks to automate and which to supervise.",
+                )
             elif re.search(r"\brobot\b", sentence, re.I):
-                title = "¿Con qué frecuencia logró el robot completar la tarea?"
+                title = tr(
+                    "¿Con qué frecuencia logró el robot completar la tarea?",
+                    "How often did the robot finish the task?",
+                )
         if found.form == "relative" and found.metric in RATES:
-            context = "El porcentaje mide el cambio respecto de la proporción inicial. Para saber cuántos casos representa hace falta conocer el punto de partida."
+            context = tr(
+                "El porcentaje mide el cambio respecto de la proporción inicial. Para saber cuántos casos representa hace falta conocer el punto de partida.",
+                "This percentage is relative to the starting rate. You need that rate to work out how many cases it represents.",
+            )
         if found.form == "points":
-            context = "Los puntos porcentuales indican la diferencia entre dos porcentajes. Por sí solos no dicen cuál fue el resultado final."
+            context = tr(
+                "Los puntos porcentuales indican la diferencia entre dos porcentajes. Por sí solos no dicen cuál fue el resultado final.",
+                "Percentage points measure the gap between two percentages. They do not tell you the final rate on their own.",
+            )
         if (
             found.metric == "throughput"
             and "evaluation throughput" in sentence.lower()
             and found.form == "factor"
         ):
-            title = "Cómo comparar más versiones de un programa en el mismo tiempo"
-            context = "Para elegir entre muchas versiones de un programa hay que probarlas. Si las pruebas tardan demasiado, se pueden comparar menos alternativas."
-            use = "Podría permitir que un equipo compare más alternativas antes de elegir una."
-            scope = (
-                scope.replace(
-                    "La comparación solo cubre las condiciones de esta prueba.", ""
-                ).strip()
-                + " La cifra mide cuántas pruebas se hicieron, no cuánto mejoró el programa."
+            title = tr(
+                "Cómo comparar más versiones de un programa en el mismo tiempo",
+                "Comparing more program versions in the same time",
+            )
+            context = tr(
+                "Para elegir entre muchas versiones de un programa hay que probarlas. Si las pruebas tardan demasiado, se pueden comparar menos alternativas.",
+                "Teams have to test different versions before choosing one. Slow tests limit how many they can compare.",
+            )
+            use = tr(
+                "Podría permitir que un equipo compare más alternativas antes de elegir una.",
+                "This could let a team compare more alternatives before choosing one.",
+            )
+            scope = scope.replace(
+                tr(
+                    "La comparación solo cubre las condiciones de esta prueba.",
+                    "The comparison covers only the conditions tested.",
+                ),
+                "",
+            ).strip() + tr(
+                " La cifra mide cuántas pruebas se hicieron, no cuánto mejoró el programa.",
+                " The figure counts tests run. It does not measure improvements to the program.",
             )
         return dict(
             title=title,

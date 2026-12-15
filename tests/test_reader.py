@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from radar import cli, reader
 from radar.archive import Archive
-from tests.test_archive import NOW, dataset
+from tests.test_archive import NOW, ready_dataset
 
 
 class CLI(unittest.TestCase):
@@ -23,7 +23,7 @@ class CLI(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = {**os.environ, "RADAR_HOME": tmp.name}
+        self.env = {**os.environ, "RADAR_HOME": tmp.name, "RADAR_LANG": "es"}
 
     def test_no_tty(self):
         for args in (["demo"], ["--offline"], ["saved"], ["week"], ["stats"]):
@@ -132,7 +132,7 @@ class CLI(unittest.TestCase):
     def test_full_page(self):
         db = Archive(":memory:")
         self.addCleanup(db.close)
-        db.ingest(dataset(), NOW)
+        db.ingest(ready_dataset(), NOW)
         cards = db.listing("today", NOW)[:5]
         screen = reader.front(cards, [None] * 5, "RADAR", 79, 0)
         self.assertLessEqual(len(screen.splitlines()), 24)
@@ -154,7 +154,7 @@ class CLI(unittest.TestCase):
         db.ingest(
             [
                 replace(p, source="Archivo · Autor " + str(i), kind="preprint")
-                for i, p in enumerate(dataset())
+                for i, p in enumerate(ready_dataset())
             ],
             NOW,
         )

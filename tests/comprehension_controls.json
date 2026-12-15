@@ -1,0 +1,26 @@
+{
+  "https://aclanthology.org/2024.lrec-main.1266/": {
+    "supported": "La mejora del 37,88% se refiere a la traducción de texto a glosas.",
+    "altered": "La mejora del 37,88% se refiere a la traducción de glosas a texto."
+  },
+  "https://aclanthology.org/2022.emnlp-main.644/": {
+    "supported": "El rendimiento mejoró más del 15% en una prueba oculta después de la enseñanza.",
+    "altered": "El rendimiento mejoró menos del 15% en una prueba oculta después de la enseñanza."
+  },
+  "https://aclanthology.org/2025.coling-main.590/": {
+    "supported": "El sistema fue 6,2 veces más rápido y perdió 2,2 puntos de precisión frente a RoBERTa-Large.",
+    "altered": "El sistema fue 6,2 veces más rápido y ganó 2,2 puntos de precisión frente a RoBERTa-Large."
+  },
+  "https://aclanthology.org/2025.coling-main.323/": {
+    "supported": "Se redujo entre un 80% y un 90% el tiempo extra de entrenamiento por cada nueva preferencia frente a los métodos PEFT.",
+    "altered": "Se redujo entre un 80% y un 90% el tiempo total de entrenamiento del modelo frente a los métodos PEFT."
+  },
+  "https://aclanthology.org/2024.lrec-main.77/": {
+    "supported": "La diversidad mejoró hasta un 9,4% y la precisión hasta un 3,3%.",
+    "altered": "La diversidad mejoró hasta un 3,3% y la precisión hasta un 9,4%."
+  },
+  "https://aclanthology.org/2022.emnlp-main.382/": {
+    "supported": "La perplejidad bajó de 18,70 a 15,37.",
+    "altered": "La perplejidad bajó de 18,70 a 12,37."
+  }
+}

@@ -14,6 +14,7 @@ from time import perf_counter
 from . import feeds, inference, settings
 from .archive import Archive
 from .core import Item, parse_time
+from .i18n import english, tr
 
 
 def batches():
@@ -82,9 +83,9 @@ def _trial(db, conf, now, items, gold):
             }
             for c in cards:
                 d = c.decision
-                from .castellano import brief
+                from .castellano import edition_brief
 
-                output = db.summary(d, conf) or brief(d)
+                output = db.summary(d, conf) or edition_brief(d)
                 blind.append(
                     {
                         "titulo": output["title"] if output else d.primary.title,
@@ -119,7 +120,12 @@ def run(offline=False):
     modes = ["base"]
     if config.model and not offline:
         modes.extend(["redaccion", "hibrido"])
-    print("Comparación sintética · métricas por trabajo")
+    print(
+        tr(
+            "Comparación sintética · métricas por trabajo",
+            "Synthetic comparison · Per-study metrics",
+        )
+    )
     results = {}
     audit = []
     key = {}
@@ -135,23 +141,40 @@ def run(offline=False):
             results[name][mode] = r
             reviews.append((mode, blind))
             print(
-                f"{name} · {mode} · precisión {r['aciertos']}/{r['portada']} · recuperación antes del cupo {r['recuperados']}/{r['valiosos']}"
+                (
+                    f"{name} · {mode} · precision {r['aciertos']}/{r['portada']} · recall before the limit {r['recuperados']}/{r['valiosos']}"
+                    if english()
+                    else f"{name} · {mode} · precisión {r['aciertos']}/{r['portada']} · recuperación antes del cupo {r['recuperados']}/{r['valiosos']}"
+                )
             )
             print(
-                f"  FP {r['falsos_positivos']} · omisiones {r['omitidos']} · sin redacción {r['sin_redaccion']} · sin cupo {r['sin_cupo']} · críticos ausentes {r['criticos_ausentes']} · duplicados {r['duplicados']}"
+                (
+                    f"  FP {r['falsos_positivos']} · misses {r['omitidos']} · without draft {r['sin_redaccion']} · over limit {r['sin_cupo']} · critical misses {r['criticos_ausentes']} · duplicates {r['duplicates']}"
+                    if english()
+                    else f"  FP {r['falsos_positivos']} · omisiones {r['omitidos']} · sin redacción {r['sin_redaccion']} · sin cupo {r['sin_cupo']} · críticos ausentes {r['criticos_ausentes']} · duplicados {r['duplicados']}"
+                )
             )
             print(
-                "  Intentos y latencia · "
+                tr("  Intentos y latencia · ", "  Attempts and latency · ")
                 + " · ".join(f"{p} {calls}/{ms} ms" for p, calls, ms in r["fases"])
             )
-            token = str(r["tokens"]) if r["tokens"] is not None else "desconocidos"
+            token = str(r["tokens"]) if r["tokens"] is not None else tr("desconocidos", "unknown")
             print(
-                "  Tokens diarios "
+                tr("  Tokens diarios ", "  Daily tokens ")
                 + token
-                + (" · incremento sobre base " + token if mode != "base" else "")
+                + (
+                    tr(" · incremento sobre base ", " · increase over baseline ") + token
+                    if mode != "base"
+                    else ""
+                )
             )
             if any(e["failures"] or e["skipped"] for e in r["etapas"]):
-                print("  Ejecución degradada · comparación pendiente")
+                print(
+                    tr(
+                        "  Ejecución degradada · comparación pendiente",
+                        "  Degraded run · comparison pending",
+                    )
+                )
         for i in range(max(len(rows) for _, rows in reviews)):
             for mode, rows in reviews[i % len(reviews) :] + reviews[: i % len(reviews)]:
                 if i < len(rows):
@@ -160,16 +183,30 @@ def run(offline=False):
                     key[serial] = [name, mode]
     if len(modes) == 1:
         print(
-            "Redacción e híbrido pendientes · hace falta configurar un modelo local y habilitar su uso."
+            tr(
+                "Redacción e híbrido pendientes · hace falta configurar un modelo local y habilitar su uso.",
+                "Draft and hybrid modes require an enabled local model.",
+            )
         )
-    print("Errores factuales y utilidad del castellano pendientes de revisión humana.")
+    print(
+        tr(
+            "Errores factuales y utilidad del castellano pendientes de revisión humana.",
+            "Accuracy and readability still need human review.",
+        )
+    )
     for filename, obj in (
         ("revision.json", audit),
         ("clave.json", key),
         ("metricas.json", results),
     ):
         (folder / filename).write_text(json.dumps(obj, indent=2, ensure_ascii=False))
-    print(f"Revisión a ciegas y métricas · {folder}")
+    print(
+        (
+            f"Blind review and metrics · {folder}"
+            if english()
+            else f"Revisión a ciegas y métricas · {folder}"
+        )
+    )
     return 0
 
 
@@ -179,12 +216,14 @@ def score(folder):
     rows = json.loads((folder / "revision.json").read_text())
     key = json.loads((folder / "clave.json").read_text())
     if not isinstance(rows, list) or not isinstance(key, dict):
-        raise ValueError("Formato de revisión inválido")
+        raise ValueError(tr("Formato de revisión inválido", "Invalid review format"))
     groups = {}
     seen = set()
     for row in rows:
         if not isinstance(row, dict) or str(row.get("id")) not in key or str(row["id"]) in seen:
-            raise ValueError("ID de revisión repetido o desconocido")
+            raise ValueError(
+                tr("ID de revisión repetido o desconocido", "Duplicate or unknown review ID")
+            )
         uid = str(row["id"])
         seen.add(uid)
         group = groups.setdefault(tuple(key[uid]), {})
@@ -194,11 +233,19 @@ def score(folder):
                 if type(row[field]) is bool:
                     values.append(row[field])
                 elif row[field] is not None:
-                    raise ValueError("Las respuestas deben ser true, false o null")
+                    raise ValueError(
+                        tr(
+                            "Las respuestas deben ser true, false o null",
+                            "Answers must be true, false or null",
+                        )
+                    )
     from .core import clean
 
     for label, stats in sorted(groups.items()):
         print(clean(" · ".join(label)))
         for field, values in stats.items():
-            print(f"  {field} · " + (f"{sum(values)}/{len(values)}" if values else "Sin datos"))
+            print(
+                f"  {field} · "
+                + (f"{sum(values)}/{len(values)}" if values else tr("Sin datos", "No data"))
+            )
     return 0

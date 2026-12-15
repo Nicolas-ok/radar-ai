@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from contextlib import closing
+from contextvars import copy_context
 from datetime import UTC, datetime, timedelta
 from threading import Thread
 from time import monotonic
@@ -14,6 +15,7 @@ from . import editorial as rules
 from . import language
 from .archive import Archive, local_day, stamp
 from .core import DAILY_LIMIT, RULE_VERSION, canonical_url, clean, fold, normalize_work
+from .i18n import english
 
 REVIEW = "revisión"
 DRAFT = "redacción"
@@ -30,7 +32,14 @@ def identity(d, conf, stage):
     content = _digest(RULE_VERSION, language.VERSION, work, clean(p.title), clean(p.text))
     output = conf.review_output if stage == REVIEW else conf.draft_output
     return _digest(
-        content, stage, conf.model, conf.revision, conf.port, conf.input_tokens, output
+        content,
+        stage,
+        conf.model,
+        conf.revision,
+        conf.port,
+        conf.input_tokens,
+        output,
+        *(("en",) if stage == DRAFT and english() else ()),
     ), content
 
 
@@ -127,9 +136,9 @@ def ask(db, card, stage, conf, now):
     digest, fp = identity(d, conf, stage)
     doc = extract(db, d, fp)
     if not review:
-        from .castellano import brief
+        from .castellano import edition_brief
 
-        base = brief(d)
+        base = edition_brief(d)
         if base and base.get("use"):
             doc = {**doc, "guia": base["summary"]}
     # Conservative UTF-8 byte envelope, including instructions and schema. Actual
@@ -299,7 +308,7 @@ def write_visible(db, added, conf, now):
             with closing(Archive(db.path)) as worker:
                 drafts(worker, added, conf, now)
 
-        worker = Thread(target=write, daemon=True)
+        worker = Thread(target=copy_context().run, args=(write,), daemon=True)
         worker.start()
         return worker
 

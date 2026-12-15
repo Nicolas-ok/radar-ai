@@ -4,7 +4,7 @@ from dataclasses import replace
 from radar.archive import Archive
 from radar.editorial import decide
 from radar.reader import front
-from tests.test_archive import NOW, dataset
+from tests.test_archive import NOW, dataset, ready_dataset
 
 
 class Newsroom(unittest.TestCase):
@@ -55,7 +55,7 @@ class Newsroom(unittest.TestCase):
         self.assertNotIn("33% de precisión", brief(d)["summary"])
 
     def test_compact(self):
-        self.db.ingest(dataset(), NOW)
+        self.db.ingest(ready_dataset(), NOW)
         cards = self.db.listing("today", NOW)[:5]
         s = {
             "title": "Un método para reconocer la voz",
@@ -133,7 +133,7 @@ class Newsroom(unittest.TestCase):
         self.assertIsNone(_metric("Success did not rise from 12% to 46%."))
 
     def test_reorder_once_when_upgrading(self):
-        self.db.ingest(dataset(), NOW)
+        self.db.ingest(ready_dataset(), NOW)
         expected = [c.key for c in self.db.listing("today", NOW, True)]
         self.db.action(expected[0], "save")
         self.db.conn.execute("UPDATE decisions SET rule='old'")

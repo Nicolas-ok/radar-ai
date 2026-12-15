@@ -71,3 +71,29 @@ class FirstVisit(unittest.TestCase):
         ui.handle("s")
         self.assertEqual(ui.card.key, current)
         self.assertFalse(ui.card.read)
+
+    def test_first_batch_visible_while_worker_runs(self):
+        ui = Session(self.db, self.conf, "today", NOW, False, False)
+        with patch("radar.cli._background") as launch:
+            launch.return_value.poll.return_value = None
+            ui.tick()
+            with patch.object(ui.refresh, "revision", return_value=ui.refresh.version + 1):
+                self.assertTrue(ui.refresh.tick(NOW)[0])
+                self.assertFalse(ui.refresh.tick(NOW)[0])
+            launch.assert_called_once()
+
+    def test_cold_sync_commits_news_before_slow_sources(self):
+        from unittest.mock import Mock
+
+        from radar import feeds, sync
+        from radar.i18n import using
+
+        db = Mock()
+        db.health.return_value = {}
+        item = eleven()[0]
+        with using("en"), patch("radar.feeds.fetch") as fetch:
+            fetch.side_effect = lambda k, *args: feeds.Batch([item] if k == "willison" else [])
+            sync._run_sync(db, self.conf, NOW, ["mit", "willison"])
+        self.assertEqual(db.ingest.call_count, 2)
+        self.assertEqual(db.ingest.call_args_list[0].args[0], [item])
+        self.assertEqual(db.ingest.call_args_list[1].args[0], [])

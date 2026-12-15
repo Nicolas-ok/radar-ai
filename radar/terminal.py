@@ -15,6 +15,7 @@ from .archive import BA, local_day
 from .core import fold
 from .edition import SECTIONS, article, cover, page_size
 from .explore import FILTERS, explain, filtered, with_week
+from .i18n import MONTHS_EN, WEEKDAYS_EN, english, label, tr
 from .live import Refresh
 from .reader import _empty, _title
 from .sync import MONTHS, edition_status, local_time, source_summary
@@ -167,7 +168,12 @@ class Session:
         if note:
             self.say(note)
         if rollover and self.mode == "today":
-            self.say("Nuevo día · Tab → 1 para abrir la nueva edición")
+            self.say(
+                tr(
+                    "Nuevo día · Tab → 1 para abrir la nueva edición",
+                    "New day · Tab → 1 for today's edition",
+                )
+            )
         if changed:
             self.remember()
             if self.mode == "today" and (
@@ -208,10 +214,15 @@ class Session:
             return
         cached = self.db.summary(self.card.decision, self.conf)
         if not cached and self.offline:
-            self.say("Sin versión local guardada")
+            self.say(tr("Sin versión local guardada", "No local draft saved"))
             return
         if not cached and self.editor and self.editor.is_alive():
-            self.say("Ollama todavía está redactando otra noticia")
+            self.say(
+                tr(
+                    "Ollama todavía está redactando otra noticia",
+                    "Ollama is still writing another story",
+                )
+            )
             return
         self.alternate = self.card.key
         if not cached:
@@ -230,13 +241,17 @@ class Session:
             lines = profile(self.db, self.refresh.options)
         elif self.view == "list":
             header = (
-                "DEMO · datos ficticios · " + local_time(self.now)
+                tr("DEMO · datos ficticios · ", "DEMO · fictional data · ") + local_time(self.now)
                 if self.demo
-                else ("Sin conexión · " if self.offline else "")
+                else (tr("Sin conexión · ", "Offline · ") if self.offline else "")
                 + edition_status(self.db, self.conf, self.now)
             )
             if self.mode == "today" and self.edition_day != local_day(self.now):
-                header = f"Edición del {self.edition_day} · Tab → 1 para abrir la de hoy"
+                header = (
+                    f"Edition for {self.edition_day} · Tab → 1 for today"
+                    if english()
+                    else f"Edición del {self.edition_day} · Tab → 1 para abrir la de hoy"
+                )
             group = self.cards[self.start : self.start + self.size]
             self.prepare_reading(group)
             new = (
@@ -250,31 +265,59 @@ class Session:
                 write_visible(self.db, new, self.conf, self.now)
             empty = _empty(self.mode, header)
             if not self.cards and self.mode == "today" and self.db.listing("week", self.now):
-                empty = "Sin novedades en portada. Tab → 2 para consultar la semana."
+                empty = tr(
+                    "Sin novedades en portada. Tab → 2 para consultar la semana.",
+                    "No new stories. Tab → 2 to browse the week.",
+                )
             if not self.cards and self.mode == "today" and not self.demo:
                 health = self.db.health()
                 if self.refresh.task is not None:
-                    header = "Preparando la edición"
-                    empty = f"Consultando {len(self.conf.active)} canales. Las noticias aparecerán acá cuando termine la revisión. Mientras tanto, pulsá ? para ver los atajos."
+                    header = tr("Preparando la edición", "Preparing your edition")
+                    empty = (
+                        f"Checking {len(self.conf.active)} channels. Stories will appear here after review. Press ? for shortcuts."
+                        if english()
+                        else f"Consultando {len(self.conf.active)} canales. Las noticias aparecerán acá cuando termine la revisión. Mientras tanto, pulsá ? para ver los atajos."
+                    )
                 elif self.offline and not self.all_cards and not health:
-                    empty = "Tu archivo está vacío. Abrí python -m radar con conexión para recibir la primera edición. Para explorar sin internet, usá python -m radar demo."
+                    empty = tr(
+                        "Tu archivo está vacío. Abrí python -m radar con conexión para recibir la primera edición. Para explorar sin internet, usá python -m radar demo.",
+                        "Your archive is empty. Run python -m radar online for your first edition or python -m radar demo to try it offline.",
+                    )
                 elif not self.offline and not any(
                     health.get(key, {}).get("ok") for key in self.conf.active
                 ):
-                    empty = "No hay una edición disponible. Pulsá s para revisar los canales o r para consultar los pendientes."
+                    empty = tr(
+                        "No hay una edición disponible. Pulsá s para revisar los canales o r para consultar los pendientes.",
+                        "No edition available. Press s to check sources or r to refresh pending channels.",
+                    )
                 elif not self.db.listing("week", self.now):
-                    empty = "Todavía no hay hallazgos listos. Pulsá s para revisar las fuentes o probá radar demo al salir."
+                    empty = tr(
+                        "Todavía no hay hallazgos listos. Pulsá s para revisar las fuentes o probá radar demo al salir.",
+                        "No findings ready yet. Press s to check sources or try radar demo after quitting.",
+                    )
             if self.filter_index:
                 empty = (
-                    "Ya leíste todas las noticias de esta sección."
+                    tr(
+                        "Ya leíste todas las noticias de esta sección.",
+                        "You have read every story in this section.",
+                    )
                     if self.filter_index == 1 and self.all_cards
-                    else "Sin coincidencias."
-                ) + " Pulsá b para quitar el filtro o f para cambiarlo."
+                    else tr("Sin coincidencias.", "No matches.")
+                ) + tr(
+                    " Pulsá b para quitar el filtro o f para cambiarlo.",
+                    " Press b to clear the filter or f to change it.",
+                )
             if self.query or self.editing:
                 empty = (
-                    "Sin coincidencias en esta lista. Esc cancela la búsqueda."
+                    tr(
+                        "Sin coincidencias en esta lista. Esc cancela la búsqueda.",
+                        "No matches in this list. Esc cancels the search.",
+                    )
                     if self.editing
-                    else "Sin coincidencias. Pulsá b para quitar la búsqueda."
+                    else tr(
+                        "Sin coincidencias. Pulsá b para quitar la búsqueda.",
+                        "No matches. Press b to clear the search.",
+                    )
                 )
             local = self.now.astimezone(BA)
             weekday = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[
@@ -290,7 +333,11 @@ class Session:
                 width,
                 rows,
                 self.styled,
-                ("/ " + self.query[-max(1, width - 27) :] + "▏  Enter aplicar  Esc salir")
+                (
+                    "/ "
+                    + self.query[-max(1, width - 27) :]
+                    + tr("▏  Enter aplicar  Esc salir", "▏  Enter apply  Esc cancel")
+                )
                 if self.editing
                 else self.message,
                 empty,
@@ -300,12 +347,14 @@ class Session:
                     filter(
                         None,
                         (
-                            FILTERS[self.filter_index] if self.filter_index else "",
+                            label(FILTERS[self.filter_index]) if self.filter_index else "",
                             f"/ {self.query}" if self.query else "",
                         ),
                     )
                 ),
-                f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
+                f"{WEEKDAYS_EN[local.weekday()]} {MONTHS_EN[local.month - 1]} {local.day}, {local.year}"
+                if english()
+                else f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
             )
         elif self.view == "sources":
             lines = source_summary(self.db, self.conf, self.now, self.refresh.task is not None)
@@ -316,13 +365,25 @@ class Session:
         note = self.message
         if not note and self.conf.on_demand and self.view == "detail" and self.card:
             if self.alternate != self.card.key:
-                note = "a versión Ollama   e evidencia   b volver   ? ayuda   q salir"
+                note = tr(
+                    "a versión Ollama   e evidencia   b volver   ? ayuda   q salir",
+                    "a Ollama draft   e evidence   b back   ? help   q quit",
+                )
             elif self.db.summary(self.card.decision, self.conf):
-                note = "Ollama · borrador sin verificar   a versión base   e evidencia   b volver"
+                note = tr(
+                    "Ollama · borrador sin verificar   a versión base   e evidencia   b volver",
+                    "Ollama · unverified draft   a base version   e evidence   b back",
+                )
             elif self.editor and self.editor.is_alive():
-                note = "Ollama está redactando…   a Pliego   b volver"
+                note = tr(
+                    "Ollama está redactando…   a Pliego   b volver",
+                    "Ollama is writing…   a Pliego   b back",
+                )
             else:
-                note = "Sin borrador disponible · se muestra la versión base   a volver"
+                note = tr(
+                    "Sin borrador disponible · se muestra la versión base   a volver",
+                    "No draft available · showing base version   a back",
+                )
         screen, self.offset = article(
             self.view,
             self.card,
@@ -351,27 +412,29 @@ class Session:
     def change(self, k):
         if k == "d":
             if not self.undo:
-                self.say("No hay cambios para deshacer")
+                self.say(tr("No hay cambios para deshacer", "Nothing to undo"))
                 return
             key, state = self.undo.pop()
             self.db.restore(key, state)
-            self.say("Cambio deshecho")
+            self.say(tr("Cambio deshecho", "Change undone"))
         else:
             if not self.card:
                 return
             key = self.card.key
             if k in "+-" and self.card.vote == (1 if k == "+" else -1):
-                self.say("Ya votaste así")
+                self.say(tr("Ya votaste así", "You already voted that way"))
                 return
             state = self.db.action(key, {"g": "save", "+": "useful", "-": "irrelevant"}[k])
             self.undo.append((key, state))
             self.say(
                 {
-                    "g": "Quitado de guardados" if state[0] else "Guardado",
-                    "+": "Voto útil",
-                    "-": "Voto irrelevante",
+                    "g": tr("Quitado de guardados", "Removed from saved")
+                    if state[0]
+                    else tr("Guardado", "Saved"),
+                    "+": tr("Voto útil", "Useful vote"),
+                    "-": tr("Voto irrelevante", "Not relevant"),
                 }[k]
-                + " · d deshacer"
+                + tr(" · d deshacer", " · d undo")
             )
         if self.mode == "saved":
             self.remember()
@@ -469,7 +532,11 @@ class Session:
             new = replace(opt, **{name: not getattr(opt, name)})
             new.save(self.refresh.home)
             self.refresh.options = new
-            self.say("Solo en la demo" if self.demo else "Preferencias guardadas")
+            self.say(
+                tr("Solo en la demo", "Demo only")
+                if self.demo
+                else tr("Preferencias guardadas", "Preferences saved")
+            )
         elif k == "f" and self.view == "list" and self.mode != "profile":
             self.remember()
             self.filter_index = (self.filter_index + 1) % len(FILTERS)
@@ -484,11 +551,13 @@ class Session:
             self.tick(True)
         elif k == "c" and self.view == "detail" and self.card:
             if not self.conf.personalize:
-                self.say("Personalización desactivada")
+                self.say(tr("Personalización desactivada", "Personalization disabled"))
             elif self.db.toggle_clarity(self.card.key, self.card.decision):
-                self.say("Marcada como poco clara · c para deshacer")
+                self.say(
+                    tr("Marcada como poco clara · c para deshacer", "Marked as unclear · c to undo")
+                )
             else:
-                self.say("Se quitó la marca de claridad")
+                self.say(tr("Se quitó la marca de claridad", "Clarity flag removed"))
             self.offset = 0
         elif k in "g+-d":
             self.change(k)
@@ -518,9 +587,19 @@ class Session:
                 self.offset = 0
             elif k == "o":
                 if self.demo:
-                    self.say("Fuente ficticia · pulsá e para leer el texto de ejemplo.")
+                    self.say(
+                        tr(
+                            "Fuente ficticia · pulsá e para leer el texto de ejemplo.",
+                            "Fictional source · press e to read the sample text.",
+                        )
+                    )
                 elif self.offline:
-                    self.say("Sin conexión · consultá el enlace en evidencia.")
+                    self.say(
+                        tr(
+                            "Sin conexión · consultá el enlace en evidencia.",
+                            "Offline · see the link in evidence.",
+                        )
+                    )
                 elif self.card.decision.primary.url.startswith("https://"):
                     webbrowser.open(self.card.decision.primary.url)
 

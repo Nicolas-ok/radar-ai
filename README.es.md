@@ -1,6 +1,6 @@
 # RADAR
 
-RADAR es un lector de avances de inteligencia artificial para la terminal de macOS y Linux. Agrupa publicaciones sobre el mismo hallazgo, evalúa la evidencia y arma una portada de hasta diez noticias en castellano. Tus votos y lecturas quedan en un perfil local. El modo base funciona sin modelos ni servicios pagos.
+RADAR es un lector de avances de inteligencia artificial para la terminal de macOS y Linux. Agrupa publicaciones sobre el mismo hallazgo, evalúa la evidencia y arma una portada de hasta diez noticias en castellano o inglés. Tus votos y lecturas quedan en un perfil local. El modo base funciona sin modelos ni servicios pagos.
 
 [English guide](README.md) · [Seguridad](SECURITY.md) · [Cómo se elige una noticia](flujo-portada.svg) · [Arquitectura](ARCHITECTURE.md) · [Resultados y límites](VALIDATION.md) · [Auditoría 2.9](docs/evaluation.md)
 
@@ -37,6 +37,12 @@ radar
 ```
 
 En una terminal nueva, activá el entorno desde la carpeta del proyecto con `source .venv/bin/activate`. También podés ejecutar `.venv/bin/radar --offline` para leer el archivo local sin consultar las fuentes.
+
+## Idioma
+
+RADAR usa castellano si la terminal está en español e inglés en los demás casos. Toma el primer valor no vacío de `LC_ALL`, `LC_MESSAGES` y `LANG`. Para cambiar por una sesión, usá `python -m radar --lang es` o `python -m radar --lang en`. Con `--lang auto` volvés al idioma de la terminal para esa sesión.
+
+Para guardar la preferencia, poné `language = "es"`, `"en"` o `"auto"` en la sección `[preferences]` de `~/.radar/config.toml` (o `$RADAR_HOME/config.toml`). La opción de la terminal tiene prioridad sobre `RADAR_LANG` y esta variable sobre el archivo. Se conservan votos, guardados, lecturas y citas originales. No hace falta un servicio de traducción.
 
 ## Pliego · portada interactiva
 
@@ -112,7 +118,7 @@ review_output = 96
 draft_output = 500
 ```
 
-Poné el nombre local exacto en `model`. Cambiá `revision` si reemplazás el modelo bajo el mismo nombre. `auto` activa redacción cuando hay modelo. También podés elegir `base`, `redaccion` o `hibrido`. Este último es experimental. Los presupuestos diarios de intentos por etapa son independientes de los límites por pedido. Sin modelo, la portada usa fichas en castellano por reglas. Cuando falta una comparación interpretable, la ficha remite al original. Pulsá el número de la ficha y luego `e` para contrastar los pasajes y el enlace. No hay descargas automáticas.
+Poné el nombre local exacto en `model`. Cambiá `revision` si reemplazás el modelo bajo el mismo nombre. `auto` activa redacción cuando hay modelo. También podés elegir `base`, `redaccion` o `hibrido`. Este último es experimental. Los presupuestos diarios de intentos por etapa son independientes de los límites por pedido. Sin modelo, la portada usa fichas generadas por reglas. Cuando falta una comparación interpretable, la ficha remite al original. Pulsá el número de la ficha y luego `e` para contrastar los pasajes y el enlace. No hay descargas automáticas.
 
 ## Pruebas y comparación
 
@@ -206,7 +212,9 @@ sin votos ni cupos. Una ficha completa necesita una explicación de utilidad
 y superar el control editorial. Las notas de prensa solas quedan fuera.
 Los perfiles temporales vacíos carecen de historial para comparar.
 
-Los 13 canales están activos de forma predeterminada en Pliego. Para desactivar
+La portada selecciona notas según el idioma declarado por el canal. La semana conserva originales en ambos idiomas. En el primer inicio pueden aparecer notas revisadas mientras terminan las demás consultas. Se priorizan las últimas 48 horas, las historias sin leer y los temas de tus votos, con un máximo de dos notas por medio periodístico. Si The Robot Report responde con HTTP 403, RADAR consulta la copia pública del RSS en Feedly y avisa en Fuentes. Solo envía la URL pública del canal. Para desactivar canales, poné `xataka_ai`, `xataka_robots`, `robot_report` o `willison` en `false` dentro de `[sources]`.
+
+Los 23 canales están activos de forma predeterminada en Pliego. Para desactivar
 uno, asignale `false` en `[sources]` de `config.toml`. Las claves nuevas son
 `materials`, `robotics`, `efficiency`, `pubmed`, `ieee_ai`, `ieee_robot`,
 `bair` y `msr`. Se mantienen los votos y el límite diario de diez historias.

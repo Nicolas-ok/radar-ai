@@ -1,3 +1,24 @@
+[Auditoría 3.1 · las 53 candidatas y la comparación independiente](cobertura-3.1.md)
+
+# Auditoría editorial 3.0 · 14 de diciembre de 2026
+
+El filtro diario y el semanal requieren una ficha con título, hallazgo, contexto, uso, límite y un pasaje del resumen en ambas lenguas. El motor separa la detección de un candidato de su publicación. Si la comparación no se puede contar de forma fiable, el original queda en el archivo. Las revisiones de portada conservan la selección anterior en `edition_history` y las decisiones históricas en `decisions`. Solo se compactan los lugares de la fecha editorial actual. Se mantienen visibles los avisos de retiro.
+
+## Comparación independiente con 2.9
+
+Se congeló el código anterior y se reprodujeron respuestas Atom públicas de arXiv en bases temporales vacías, sin votos ni modelos. Se usó la primera página de hasta 500 resultados por categoría ordenada por envío descendente. Se agruparon las entradas por identificador y se excluyeron versiones con fecha posterior al corte. La primera ventana corresponde a cs.LG del 2 al 8 de febrero de 2026. La segunda abarca cs.AI, cs.CL, cs.CV, cs.LG y cs.RO del 7 al 13 de septiembre de 2026. Cortes a las 00 UTC del día siguiente. Son ventanas diferentes de las de la evaluación 2.9.
+
+| Muestra | Trabajos | Candidatos diarios o semanales 2.9 → 3.0 | Diarios que pasan el filtro 2.9 → 3.0 | Semanales completos 2.9 → 3.0 |
+|---|---:|---:|---:|---:|
+| Febrero | 500 | 6 → 6 | 0 → 0 | 0 → 0 |
+| Septiembre | 1.887 | 50 → 50 | 5 → 1 | 2 → 2 |
+
+Se compararon los mismos identificadores antes de aplicar el cupo. En septiembre salieron del filtro diario cuatro fichas incompletas. Se conservaron las tres fichas completas de [robótica](https://arxiv.org/abs/2609.09941), [evaluación](https://arxiv.org/abs/2609.12533) y [procesamiento de voz](https://arxiv.org/abs/2609.09719). Ninguna pérdida se debió al límite de diez. La muestra mide cobertura y completitud estructural. Faltan etiquetas humanas independientes para estimar precisión y recuperación científica. La detección de contrastes se limita a relaciones y formulaciones reconocibles en los resúmenes.
+
+## Reproducción del incidente
+
+La edición guardada del 14 de diciembre a las 05:08 se usó como diagnóstico, por separado. La supuesta réplica pasó a seguimiento. Una comparación vinculó tiempo y precisión al mismo modelo de referencia. Otra conservó el contraste entre la prueba reutilizada y la independiente. Las pruebas de archivo y paginación usan ahora resultados sintéticos completos para ocupar lugares. Los originales siguen en las pruebas editoriales. Una revisión positiva del modelo opcional por sí sola ya no habilita una ficha incompleta. El modelo se sustituyó por un doble en esas pruebas.
+
 # Auditoría editorial 2.9
 
 Se reprodujeron nueve semanas en un perfil temporal sin votos ni inferencia. El transporte se sustituyó por respuestas Atom reales. Se comparó por identificador de trabajo, con las mismas fechas y fuentes en las dos versiones. Se congeló la copia de 2.8 antes de editar. Cada semana se evaluó por separado, sin consumir los lugares de un usuario.

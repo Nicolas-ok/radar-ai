@@ -355,6 +355,7 @@ class Session:
                 f"{WEEKDAYS_EN[local.weekday()]} {MONTHS_EN[local.month - 1]} {local.day}, {local.year}"
                 if english()
                 else f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
+                updating=self.refresh.task is not None,
             )
         elif self.view == "sources":
             lines = source_summary(self.db, self.conf, self.now, self.refresh.task is not None)

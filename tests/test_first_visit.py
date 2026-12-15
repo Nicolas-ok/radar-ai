@@ -97,3 +97,11 @@ class FirstVisit(unittest.TestCase):
         self.assertEqual(db.ingest.call_count, 2)
         self.assertEqual(db.ingest.call_args_list[0].args[0], [item])
         self.assertEqual(db.ingest.call_args_list[1].args[0], [])
+
+    def test_week_is_provisional_during_refresh(self):
+        ui = self.session()
+        ui.recap = {c.key for c in ui.cards}
+        ui.refresh.task = object()
+        frame = ui.frame(130, 42)
+        self.assertNotIn("sin novedades hoy", frame)
+        self.assertIn("actualizando", frame.lower())

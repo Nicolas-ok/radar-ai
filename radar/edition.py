@@ -266,6 +266,7 @@ def cover(
     recap=(),
     label="",
     date="",
+    updating=False,
 ):
     # A page is measured once, independently of the selected story.
     margin = max(0, (width - 112) // 2)
@@ -311,11 +312,11 @@ def cover(
             tr("nuevo", "new") if daily == 1 else tr("nuevos", "new")
         )
         if weekly and not daily:
-            section = (
-                f"This week · {weekly} · nothing new today"
-                if english()
-                else f"De la semana · {weekly} · sin novedades hoy"
-            )
+            section = f"This week · {weekly}" if english() else f"De la semana · {weekly}"
+            if not updating:
+                section += tr(" · sin novedades hoy", " · nothing new today")
+        if updating:
+            section += tr(" · actualizando", " · updating")
     if label:
         section += " · " + label
     elif group and all(c.read for c in group):

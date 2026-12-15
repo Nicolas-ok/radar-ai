@@ -48,7 +48,10 @@ def coverage(db: Archive, conf: Settings, now: datetime) -> str:
             (f" · last success {when}" if english() else f" · última válida {when}") if when else ""
         )
     status = ""
-    if count < len(sources) or any(s.get("warnings") for s in sources):
+    notices = sum(bool(s.get("warnings")) for s in sources)
+    if notices:
+        ratio += tr(f" · {notices} con avisos", f" · {notices} with notices")
+    if count < len(sources):
         status = tr("Cobertura parcial · ", "Partial coverage · ")
     elif due(db, conf, now):
         status = tr("Caché · ", "Cached · ")

@@ -11,7 +11,7 @@ _ACTION = re.compile(
     r"\b(?:automate\w*|tools?|cli|local(?:ly)?|coding|desktop|on.device|reus\w+|open.source|workflow\w*|build\w*|run\w*|test\w*|operat\w*|deploy\w*|workbench|preview|delivery|calls?|track\w*|watch\w*|record\w*|monitor\w*|control|compile\w*|reparto|prueba\w*)\b"
 )
 _CHANGE = re.compile(
-    r"\b(?:introducing|release[sd]?|releasing|announc\w*|rolls? out|rolling out|launch\w*|adds?|now|new|updated?|available|improv\w*|can|faster|reduce\w*|saves?|without|first|nuevo|ahorra\w*)\b"
+    r"\b(?:introducing|release[sd]?|releasing|announc\w*|rolls? out|rolling out|launch\w*|adds?|now|new|updated?|available|improv\w*|can|faster|reduce\w*|saves?|without|first|nuev[oa]s?|ahorra\w*)\b"
 )
 _NOISE = re.compile(
     r"\b(?:acquires|sues|contracted|revenue|facturacion|funding|webinar|sponsored|patrocinado|ofertas?|millionaires|millonarios|contrabando|exportaciones|patents|raises? \$\d+|rumou?rs?|giveaway|hiring|valuation|lawsuit|exploit|zero.day|bypass)\b"

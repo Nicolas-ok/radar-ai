@@ -4,12 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "radar-lector"
-version = "4.1.0"
-description = "Lector local de hallazgos de inteligencia artificial"
+version = "4.2.0"
+description = "A personal terminal briefing on AI, robotics and developer tools"
+readme = "README.md"
+keywords = ["terminal", "news", "rss", "robotics", "tui"]
+classifiers = ["Environment :: Console", "Operating System :: MacOS", "Operating System :: POSIX :: Linux"]
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Nicolas-ok/radar-ai"
+Issues = "https://github.com/Nicolas-ok/radar-ai/issues"
+Changelog = "https://github.com/Nicolas-ok/radar-ai/blob/main/CHANGELOG.md"
 
 [project.scripts]
 radar = "radar.cli:main"

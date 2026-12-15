@@ -38,7 +38,7 @@ El código se congeló antes de las pruebas de 2023 y 2026. En 2023, 51 candidat
 
 ### Reproducción
 
-El [lector de evaluación](../tests/audit_proceedings.py) usa los archivos XML públicos de [ACL Anthology](https://github.com/acl-org/acl-anthology/tree/master/data/xml). Las consultas nuevas a arXiv devolvieron HTTP 429. Se probaron los volúmenes long, short y main con resumen de ACL y EMNLP de 2023, ACL, NAACL y EMNLP de 2024 y 2025, ACL y EACL de 2026, además de todos los volúmenes de Findings de los cuatro años. Los XML no se guardan en Git. No se agregaron fuentes al producto.
+El [lector de evaluación](../../tests/audit_proceedings.py) usa los archivos XML públicos de [ACL Anthology](https://github.com/acl-org/acl-anthology/tree/master/data/xml). Las consultas nuevas a arXiv devolvieron HTTP 429. Se probaron los volúmenes long, short y main con resumen de ACL y EMNLP de 2023, ACL, NAACL y EMNLP de 2024 y 2025, ACL y EACL de 2026, además de todos los volúmenes de Findings de los cuatro años. Los XML no se guardan en Git. No se agregaron fuentes al producto.
 
 Para cada versión, ejecutar el mismo lector con el directorio de esa versión en PYTHONPATH. Por ejemplo, si los archivos ya están en una carpeta temporal, se puede correr lo siguiente.
 

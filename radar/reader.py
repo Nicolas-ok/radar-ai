@@ -8,7 +8,7 @@ import unicodedata
 from datetime import timedelta
 
 from .archive import stamp
-from .core import DAILY_LIMIT, clean, fold
+from .core import clean, fold
 from .i18n import english, tr
 from .i18n import label as translated
 from .sync import coverage, health_lines, local_time
@@ -225,7 +225,7 @@ def front(
             block.append(indent + _style(clip(meta, available), "2", styled))
         blocks.append(block)
     if not cards:
-        lines += ["", clip(empty, width)]
+        lines += ["", *textwrap.wrap(empty, max(1, width))]
     footer = []
     if interactive:
         if message or page:
@@ -535,12 +535,21 @@ def why(db, key, now):
                 else f"Híbrido {row[0]} · {STATUS[row[1]]} → {row[2]}"
             )
         )
+    for row in db.conn.execute(
+        """SELECT day, language, entry.key+1, opened FROM front_pages,
+           json_each(front_pages.cards) entry WHERE json_extract(entry.value,'$[0]')=?
+           ORDER BY front_pages.id DESC LIMIT 10""", (key,)
+    ):
+        print(
+            f"On the {row[1]} front page on {row[0]} in slot {row[2]}"
+            if english() else f"Portada {row[1]} del {row[0]} en el lugar {row[2]}"
+        )
     for row in db.conn.execute("SELECT day,slot FROM slots WHERE work=?", (key,)):
         print(
             (
-                f"Shown on {row[0]} in slot {row[1]}"
+                f"Research candidate on {row[0]} at position {row[1]}"
                 if english()
-                else f"Presentado el {row[0]} en el lugar {row[1]}"
+                else f"Candidato científico del {row[0]} en la posición {row[1]}"
             )
         )
 
@@ -577,32 +586,21 @@ def stats(db, conf, now):
         tr("trabajos", "papers"),
     )
     print(" · ".join(f"{translated(v)} {counts.get(k, 0)}" for k, v in STATUS.items()))
-    today = db.listing("today", now)
-    from .archive import local_day
+    from .explore import with_week
 
-    remaining = sql(
-        """SELECT count(*) FROM works WHERE status='eligible' AND published BETWEEN ? AND ?
-        AND NOT EXISTS (SELECT 1 FROM slots WHERE work=key)""",
-        (stamp(now - timedelta(hours=72)), stamp(now)),
-    ).fetchone()[0]
-    ranked = db.ranked(now)
-    unclear = remaining - len(ranked)
-    remaining = len(ranked)
-    fixed = sql("SELECT count(*) FROM slots WHERE day=?", (local_day(now),)).fetchone()[0]
-    print(
-        (
-            f"Today · {fixed} pinned · {len(today) - fixed} available · {max(0, remaining + fixed - DAILY_LIMIT)} eligible without a slot"
-            if english()
-            else f"Hoy · {fixed} fijos · {len(today) - fixed} disponibles · {max(0, remaining + fixed - DAILY_LIMIT)} aptos sin cupo"
-        )
-    )
-    print(
-        (
-            f"Editorial review · {unclear} incomplete stories · {sql('SELECT count(*) FROM clarity').fetchone()[0]} clarity flags"
-            if english()
-            else f"En revisión editorial · {unclear} sin redacción suficiente · {sql('SELECT count(*) FROM clarity').fetchone()[0]} marcas de claridad"
-        )
-    )
+    today, recap = with_week(db, now, db.listing("today", now), curated=conf.curated)
+    last = db.last_front(now)
+    if last is not None:
+        recorded = json.loads(last["cards"])
+        ids = [k for k, _ in recorded]
+        if ids != [c.key for c in today]:
+            print(tr("Última portada interactiva", "Last interactive front page"),
+                  len(ids), "·", " ".join(ids) or "—")
+    print(tr("Portada actual", "Current front page"), len(today), "·",
+          len(today) - len(recap), tr("de hoy", "today"), "·",
+          len(recap), tr("de la semana", "from this week"))
+    print(tr("Marcas de claridad", "Clarity flags"),
+          sql("SELECT count(*) FROM clarity").fetchone()[0])
     if today:
         print(tr("Identificadores de hoy para radar why", "Today's IDs for radar why"))
         for card in today:
@@ -676,16 +674,6 @@ def stats(db, conf, now):
             else tr("Sin datos", "No data")
         )
     )
-    outside = ranked if remaining + fixed > DAILY_LIMIT else []
-    if outside:
-        print(
-            tr(
-                "\nAptos sin cupo · recuperables con radar week",
-                "\nEligible without a slot · see radar week",
-            )
-        )
-        for c, _, _, _ in outside[DAILY_LIMIT - fixed : DAILY_LIMIT + 4 - fixed]:
-            print(c.key, clip(c.decision.primary.title, 63))
     for title, condition in (
         (tr("Cerca del corte", "Near the cutoff"), "status='follow'"),
         (tr("Muestra de descartes", "Sample exclusions"), "status='reject'"),
@@ -714,6 +702,32 @@ def _empty(mode, header):
     )
 
 
+def empty_edition(db, conf, now, *, interactive):
+    """Only offer another language if it actually has a qualifying edition."""
+    from .explore import with_week
+    from .i18n import using
+
+    weekly = db.listing("week", now)
+    if not weekly:
+        return tr(
+            "Sin noticias disponibles. Revisá los canales con radar stats o probá radar demo.",
+            "No stories available. Check radar stats or try radar demo.",
+        )
+    target = "es" if english() else "en"
+    with using(target):
+        other, _ = with_week(db, now, db.listing("today", now), curated=conf.curated)
+    archive = "Tab → 2" if interactive else "radar week"
+    if other:
+        return tr(
+            f"Sin selección en castellano. En inglés hay {len(other)}. Abrí radar --lang en o consultá la semana con {archive}.",
+            f"No English picks. Spanish picks available ({len(other)}). Run radar --lang es or browse the week with {archive}.",
+        )
+    return tr(
+        f"Ninguna noticia pasó el filtro de portada. Consultá la semana con {archive}.",
+        f"No stories met the front-page criteria. Browse the week with {archive}.",
+    )
+
+
 def show(db, conf, mode, now, interactive, offline, demo):
     if interactive:
         from .terminal import run
@@ -721,7 +735,7 @@ def show(db, conf, mode, now, interactive, offline, demo):
         return run(db, conf, mode, now, offline, demo)
     cards = db.listing(mode, now)
     recap = set()
-    if mode == "today" and not demo:
+    if mode == "today" and (not demo or conf.curated):
         from .explore import with_week
 
         cards, recap = with_week(db, now, cards, curated=conf.curated)
@@ -742,18 +756,8 @@ def show(db, conf, mode, now, interactive, offline, demo):
             return [db.reading(c.decision) for c in group]
         return [db.summary(c.decision, conf) or db.reading(c.decision) for c in group]
 
-    if (
-        not cards
-        and mode == "today"
-        and db.conn.execute(
-            "SELECT 1 FROM works WHERE status='eligible' AND published BETWEEN ? AND ? LIMIT 1",
-            (stamp(now - timedelta(hours=72)), stamp(now)),
-        ).fetchone()
-    ):
-        empty = tr(
-            "Ya viste los hallazgos vigentes. Podés recuperarlos con radar week.",
-            "You have seen the current findings. Revisit them with radar week.",
-        )
+    if not cards and mode == "today" and not demo:
+        empty = empty_edition(db, conf, now, interactive=False)
     print(
         front(
             cards,

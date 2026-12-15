@@ -88,8 +88,17 @@ class Refresh:
         self.options = Options.load(self.home)
         self.task = None
         self.next_check = 0
+        self.started = monotonic()
+        self.baseline = {}
         self.version = self.revision()
         self.previous = set() if offline else candidates(db, now)
+
+    def progress(self, health):
+        checked = sum(
+            bool(attempt := health.get(key, {}).get("attempt")) and attempt != previous
+            for key, previous in self.baseline.items()
+        )
+        return checked, len(self.baseline)
 
     def revision(self):
         return self.db.conn.execute("PRAGMA data_version").fetchone()[0]
@@ -127,7 +136,10 @@ class Refresh:
             self.previous = candidates(self.db, now)
         if not self.offline and (manual or (self.options.auto and monotonic() >= self.next_check)):
             self.next_check = monotonic() + 60
-            if due(self.db, self.conf, now):
+            if pending := due(self.db, self.conf, now):
+                health = self.db.health()
+                self.baseline = {k: health.get(k, {}).get("attempt") for k in pending}
+                self.started = monotonic()
                 self.task = _background()
                 note = tr("Actualizando fuentes…", "Updating sources…")
             elif manual:

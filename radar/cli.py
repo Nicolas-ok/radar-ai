@@ -16,7 +16,7 @@ from . import __version__, settings
 from .core import RULE_VERSION, clean
 from .i18n import detect, notice, tr, using
 
-HELP = """RADAR · Hallazgos de inteligencia artificial
+HELP = """RADAR · IA, robótica y herramientas de desarrollo
 
   radar             Abrir la edición de hoy
   radar --ollama    Redacción local opcional para la edición de hoy
@@ -39,7 +39,7 @@ Tab abre el índice y las preferencias. Usá n/p para cambiar de página y 1–9
 Las consultas sin terminal no consumen lugares ni marcan lecturas."""
 
 
-HELP_EN = """RADAR · AI research findings
+HELP_EN = """RADAR · AI, robotics and developer tools
 
   radar             Open today's edition
   radar --lang en   Choose a language (auto, es, en)
@@ -52,7 +52,7 @@ HELP_EN = """RADAR · AI research findings
   radar stats       See coverage, exclusions and votes
   radar --version   Show app and editorial rule versions
   radar why ID      Inspect a selection decision
-  radar demo        Try fictional studies in memory
+  radar demo        Explore six fictional stories offline
   radar pilot       Test additional sources in a separate profile
   radar compare     Compare modes on synthetic data
   radar score PATH  Score a blind review
@@ -111,9 +111,9 @@ def _run(args):
     if args.command == "demo":
         from . import demo, reader
 
-        with closing(Archive(":memory:")) as db:
-            db.ingest(demo.entries(now), now)
-            return reader.show(db, settings.Settings(()), "today", now, tty, True, True)
+        with closing(Archive(":memory:")) as db, demo.sample(now) as (items, conf):
+            db.ingest(items, now)
+            return reader.show(db, conf, "today", now, tty, True, True)
     home = settings.profile()
     if args.command == "pilot":
         from .pilot import run

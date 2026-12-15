@@ -1,0 +1,38 @@
+name: Live first run
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  fresh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install and fetch public feeds in an empty profile
+        run: |
+          work=$(mktemp -d)
+          python -m venv "$work/env"
+          "$work/env/bin/python" -m pip install .
+          cd "$work"
+          export RADAR_HOME="$work/profile"
+          env/bin/radar --version
+          time env/bin/radar --lang en > en.txt
+          env/bin/radar --offline --lang es > es.txt
+          for lang in en es; do
+            head -1 "$lang.txt"
+            echo "$lang stories $(grep -Ec '^ +[0-9]+  ' "$lang.txt" || true)"
+          done
+          env/bin/python - <<'PY'
+          import json, sqlite3
+          with sqlite3.connect("profile/radar.sqlite3") as db:
+              rows = db.execute("SELECT * FROM health")
+              assert any(json.loads(data).get("ok") for key, data in rows)
+              assert db.execute("SELECT COUNT(*) FROM publications").fetchone()[0] > 0
+          PY

@@ -77,6 +77,7 @@ class Session:
     def __init__(self, db, conf, mode, now, offline, demo):
         self.db, self.conf, self.mode, self.now = db, conf, mode, now
         self.offline, self.demo = offline, demo
+        self.elapsed = 0
         self.refresh = Refresh(db, conf, offline, now)
         self.styled = os.environ.get("TERM") != "dumb" and not os.environ.get("NO_COLOR")
         self.view = "list"
@@ -115,10 +116,11 @@ class Session:
             self.cards, added = interactive(self.db, self.conf, self.now)
             self.pending.update(added)
         else:
-            self.cards = self.db.listing(self.mode, self.now, pin=self.mode == "today")
+            self.cards = self.db.listing(self.mode, self.now, pin=self.mode == "today" and not self.conf.curated)
         self.recap = set()
-        if self.mode == "today" and not self.demo:
+        if self.mode == "today" and (not self.demo or self.conf.curated):
             self.cards, self.recap = with_week(self.db, self.now, self.cards, curated=self.conf.curated)
+        self.front_pending = self.mode == "today" and not self.demo
         self.all_cards = self.cards
         self.apply_filter()
 
@@ -183,6 +185,11 @@ class Session:
                 self.apply_filter()
             else:
                 self.load()
+        if not self.cards and self.refresh.task is not None:
+            seconds = int(monotonic() - self.refresh.started)
+            if seconds != self.elapsed:
+                self.elapsed = seconds
+                return True
         return ready or changed or manual or bool(note) or rollover or expired
 
     def prepare_reading(self, group):
@@ -258,6 +265,9 @@ class Session:
                     if english()
                     else f"Edición del {self.edition_day} · Tab → 1 para abrir la de hoy"
                 )
+            if self.front_pending and not self.filter_index and not self.query:
+                self.db.record_front(self.now, self.all_cards, self.recap)
+                self.front_pending = False
             group = self.cards[self.start : self.start + self.size]
             self.prepare_reading(group)
             new = (
@@ -270,19 +280,15 @@ class Session:
 
                 write_visible(self.db, new, self.conf, self.now)
             empty = _empty(self.mode, header)
-            if not self.cards and self.mode == "today" and self.db.listing("week", self.now):
-                empty = tr(
-                    "Sin novedades en portada. Tab → 2 para consultar la semana.",
-                    "No new stories. Tab → 2 to browse the week.",
-                )
             if not self.cards and self.mode == "today" and not self.demo:
                 health = self.db.health()
                 if self.refresh.task is not None:
                     header = tr("Preparando la edición", "Preparing your edition")
-                    empty = (
-                        f"Checking {len(self.conf.active)} channels. Stories will appear here after review. Press ? for shortcuts."
-                        if english()
-                        else f"Consultando {len(self.conf.active)} canales. Las noticias aparecerán acá cuando termine la revisión. Mientras tanto, pulsá ? para ver los atajos."
+                    checked, total = self.refresh.progress(health)
+                    count = self.db.conn.execute("SELECT COUNT(*) FROM publications").fetchone()[0]
+                    empty = tr(
+                        f"{checked}/{total} canales consultados · {self.elapsed} s · {count} registros locales. Pulsá s para ver las fuentes.",
+                        f"{checked}/{total} channels checked · {self.elapsed} s · {count} local entries. Press s for source details.",
                     )
                 elif self.offline and not self.all_cards and not health:
                     empty = tr(
@@ -296,11 +302,10 @@ class Session:
                         "No hay una edición disponible. Pulsá s para revisar los canales o r para consultar los pendientes.",
                         "No edition available. Press s to check sources or r to refresh pending channels.",
                     )
-                elif not self.db.listing("week", self.now):
-                    empty = tr(
-                        "Todavía no hay hallazgos listos. Pulsá s para revisar las fuentes o probá radar demo al salir.",
-                        "No findings ready yet. Press s to check sources or try radar demo after quitting.",
-                    )
+                else:
+                    from .reader import empty_edition
+
+                    empty = empty_edition(self.db, self.conf, self.now, interactive=True)
             if self.filter_index:
                 empty = (
                     tr(

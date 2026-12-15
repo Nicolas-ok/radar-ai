@@ -163,7 +163,19 @@ class Archive:
                 PRAGMA user_version=6;
                 COMMIT;
             """)
-        elif version != 6:
+        if version < 7:
+            # Earlier slots represented candidates. They cannot prove what appeared.
+            self.conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS front_pages (
+                    id INTEGER PRIMARY KEY, day TEXT NOT NULL, language TEXT NOT NULL,
+                    opened TEXT NOT NULL, cards TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS front_day ON front_pages(day, language, id);
+                PRAGMA user_version=7;
+                COMMIT;
+            """)
+        elif version != 7:
             raise ValueError("El perfil requiere otra versión de RADAR")
 
     def close(self):
@@ -429,6 +441,28 @@ class Archive:
             row["rule"],
             reviewed,
         )
+
+    def record_front(self, now, cards, recap):
+        """Keep ordered editions, including empty ones, separate from legacy research slots."""
+        from .i18n import english
+
+        day, lang = local_day(now), "en" if english() else "es"
+        payload = json.dumps([[c.key, c.key in recap] for c in cards])
+        with self.transaction():
+            last = self.last_front(now)
+            if last is None or last["cards"] != payload:
+                self.conn.execute(
+                    "INSERT INTO front_pages(day,language,opened,cards) VALUES(?,?,?,?)",
+                    (day, lang, stamp(now), payload),
+                )
+
+    def last_front(self, now):
+        from .i18n import english
+
+        return self.conn.execute(
+            "SELECT * FROM front_pages WHERE day=? AND language=? ORDER BY id DESC LIMIT 1",
+            (local_day(now), "en" if english() else "es"),
+        ).fetchone()
 
     def count_slots(self) -> int:
         return self.conn.execute("SELECT count(*) FROM slots").fetchone()[0]

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-26-intel, ubuntu-latest]
         python: ["3.11", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -34,6 +34,10 @@ jobs:
           radar="$work/env/bin/radar"
           version=$("$work/env/bin/python" -c 'from importlib.metadata import version; print(version("radar-lector"))')
           "$radar" --version | grep -F "RADAR $version ·"
-          "$radar" --lang en demo
-          "$radar" --lang es demo
+          for lang in en es; do
+            "$radar" --lang "$lang" demo > "$lang.txt"
+            grep -F DEMO "$lang.txt"
+            test "$(grep -Ec '^ +[0-9]+  ' "$lang.txt")" = 6
+          done
+          test ! -e "$RADAR_HOME"
           "$radar" --offline

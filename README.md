@@ -1,12 +1,12 @@
 # RADAR
 
-[Español](README.es.md) · [Releases](https://github.com/Nicolas-ok/radar-ai/releases) · [Tests](https://github.com/Nicolas-ok/radar-ai/actions/workflows/ci.yml?query=branch%3Amain) · [Contributing](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
+[Español](README.es.md) · [Changes](CHANGELOG.md) · [Releases](https://github.com/Nicolas-ok/radar-ai/releases) · [Tests](https://github.com/Nicolas-ok/radar-ai/actions/workflows/ci.yml?query=branch%3Amain) · [Contributing](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
 
 **A short daily briefing on AI, robotics and developer tools, right in your terminal.** Scan up to ten stories, check the original evidence and vote on what you want to see more often. Your preferences stay on your machine.
 
 Runs on macOS and Linux with Python 3.11+. The default reader needs no API key, model download or subscription.
 
-![RADAR in English with six stories and a preview of warehouse robots unloading trailers](docs/pliego-en.png)
+![RADAR in English with six stories and a preview of warehouse robots unloading trailers](docs/screenshots/pliego-en.png)
 
 *December 15, 2026 · Two new stories and four from the week. Captured from RADAR’s terminal output at 116 × 35. Your selection depends on the feeds, language and votes.*
 
@@ -15,11 +15,11 @@ Runs on macOS and Linux with Python 3.11+. The default reader needs no API key, 
 
 At 80 × 24, the source stays visible and the topic column gives way to the headline.
 
-![Compact English edition with a preview of a community project for 3D scans](docs/pliego-compact.png)
+![Compact English edition with a preview of a community project for 3D scans](docs/screenshots/pliego-compact.png)
 
 The Spanish edition uses the same profile. Article availability varies by language.
 
-![Spanish edition showing one article about Gemini Agent from Xataka](docs/pliego.png)
+![Spanish edition showing one article about Gemini Agent from Xataka](docs/screenshots/pliego.png)
 
 </details>
 
@@ -31,14 +31,12 @@ On macOS or Linux with Git, Python 3.11+ and [pipx](https://pipx.pypa.io/), run 
 pipx run --spec git+https://github.com/Nicolas-ok/radar-ai.git radar demo
 ```
 
-Installation needs network access. The demo itself runs offline, uses fictional studies and leaves your profile untouched. Press **↓** to select the robot study, **Enter** to read it, **e** to inspect the evidence and **q** to quit.
+Installation needs network access. The demo runs offline with six fictional stories in memory. Press **↓**, **g** and **Enter** to select, save and read a story. Press **q** to quit. Demo actions disappear on exit.
 
 <details>
-<summary>Read the fictional robot study</summary>
+<summary>Watch the keyboard demo</summary>
 
-![Demo showing the result, relevance, possible use and limits of a simulated robot experiment](docs/demo.png)
-
-The robot completed 78% of simulated tasks compared with 46% for the baseline. The authors did not test a physical robot. RADAR keeps that distinction visible.
+![Offline terminal demo showing selection, saving and reading](docs/screenshots/demo-en.gif)
 </details>
 
 ## Keep it
@@ -63,17 +61,21 @@ python3 -m venv .venv
 Use `.venv/bin/radar` instead of `radar` in the commands below.
 </details>
 
+On first launch, RADAR checks public sources. Press **s** for progress. The first full sync can take a few minutes. Later launches use your archive while due channels refresh. A quiet day can have fewer than ten picks or none. Try `radar week` for the wider selection.
+
+Upgrade with `pipx upgrade radar-lector` or remove with `pipx uninstall radar-lector`. Uninstalling leaves your archive intact. Before upgrading, quit RADAR and back up `~/.radar` (or `$RADAR_HOME`). Version 4.2 migrates the archive on first use. Restore your backup to downgrade.
+
 ## Language
 
 RADAR uses Spanish for Spanish locales and English otherwise. It checks the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. Switch for one run with `radar --lang en` or `radar --lang es`. Use `--lang auto` to follow the terminal again for that run.
 
-To save a preference, set `language = "en"`, `"es"` or `"auto"` under `[preferences]` in `~/.radar/config.toml` (or `$RADAR_HOME/config.toml`). The command line overrides `RADAR_LANG`, which overrides the file. Both languages share the same votes, saved stories and reading history. No translation service is required.
+To save a preference, set `language = "en"`, `"es"` or `"auto"` under `[preferences]` in `~/.radar/config.toml` (or `$RADAR_HOME/config.toml`). The command line overrides `RADAR_LANG`, which overrides the file. The interface and curated picks follow your language. Original titles and evidence keep their source language. Both languages share the same votes, saved stories and reading history. No translation service is required.
 
 ## How stories earn a place
 
 RADAR can leave space empty. A number without a clear application or a community link without a useful excerpt can stay in the weekly archive. Press `Tab` to browse it. With automatic refresh on, you can read a provisional selection while slower sources finish. Press `s` for channel details.
 
-English excerpts can include a neighboring sentence to explain what changed, quantify a result or preserve a caveat. The [editorial experiment](docs/editorial-english.md) documents the limits of this approach. Press `e` to compare a story with the source text.
+English excerpts can include a neighboring sentence to explain what changed, quantify a result or preserve a caveat. The [editorial experiment](docs/research/editorial-english.md) documents the limits of this approach. Press `e` to compare a story with the source text.
 
 ### Sources
 
@@ -109,4 +111,4 @@ OpenAlex may throttle anonymous requests. Set `OPENALEX_API_KEY` in the environm
 
 Desktop alerts are off by default. They use macOS notifications or Linux `notify-send` when available, with a terminal bell as fallback. Windows is unsupported.
 
-The rules can miss findings and some explanations are specialized. Check the evidence before relying on a claim. See the [evaluation and limitations](docs/evaluation.md), [Spanish manual](README.es.md), [architecture](ARCHITECTURE.md), [security notes](SECURITY.md) and [AGPL-3.0-only license](LICENSE).
+The rules can miss findings and some explanations are specialized. Check the evidence before relying on a claim. See the [evaluation and limitations](docs/research/evaluation.md), [Spanish manual](README.es.md), [architecture](docs/README.md), [security notes](SECURITY.md) and [AGPL-3.0-only license](LICENSE).

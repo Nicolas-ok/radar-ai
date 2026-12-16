@@ -44,6 +44,8 @@ def with_week(db, now, edition, *, curated=False):
         if isinstance(health, dict)
         else {}
     )
+    updates = {c.key: c for c in db.listing("updates", now) if c.code_pending}
+    edition = [*updates.values(), *(c for c in edition if c.key not in updates)]
     pinned = {c.key for c in edition}
     pool = []
     for card in [*edition, *(c for c in db.listing("week", now) if c.key not in pinned)]:
@@ -53,6 +55,9 @@ def with_week(db, now, edition, *, curated=False):
                 pool.append((card, float("inf"), None, True))
             continue
         if card.vote < 0 or not publishable(d) or not d.published_at:
+            continue
+        if card.key in updates:
+            pool.append((card, float("inf"), None, True))
             continue
         if article(d):
             source = SOURCES.get(d.primary.feed)
@@ -122,7 +127,7 @@ def with_week(db, now, edition, *, curated=False):
             if themes[theme] and d.published_at and (now - d.published_at).days >= 3:
                 score -= 6
         score -= 3 * max(0, sections[section(d)] - 2)
-        return (d.status == "withdrawn", not card.read, score)
+        return (d.status == "withdrawn", card.code_pending or not card.read, score)
 
     while pool and len(selected) < DAILY_LIMIT:
         entry = max(pool, key=priority)
@@ -150,7 +155,7 @@ def filtered(db, cards, index):
     if not index:
         return cards
     if index == 1:
-        return [c for c in cards if not c.read]
+        return [c for c in cards if not c.read or c.code_pending]
     prefs = db.preferences()
     if index == 2:
         return [c for c in cards if c.vote > 0 or (not c.vote and prefs.adjust(c)[0] > 0)]

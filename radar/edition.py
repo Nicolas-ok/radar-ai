@@ -326,7 +326,7 @@ def cover(
             section += tr(" · selección provisional", " · provisional selection")
     if label:
         section += " · " + label
-    elif group and all(c.read for c in group):
+    elif group and all(c.read and not c.code_pending for c in group):
         section += " · " + (
             tr("Edición leída", "Edition read")
             if total == len(group)
@@ -373,7 +373,8 @@ def cover(
         pad = "  " if spacious else ""
         prefix += pad
         gap = pad or " "
-        title = _cell(_headline(card, brief), title_width)
+        notice = tr("Código disponible · ", "Code available · ") if card.code_pending else ""
+        title = _cell(notice + _headline(card, brief), title_width)
         right = ""
         if columns:
             item = card.decision.primary

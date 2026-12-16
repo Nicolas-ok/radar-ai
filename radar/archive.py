@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .core import DAILY_LIMIT, RULE_VERSION, Decision, Item, parse_time, utc
 from .preferences import VERSION, Preferences
+from .releases import announced, new_code
 
 BA = ZoneInfo("America/Argentina/Buenos_Aires")
 
@@ -131,6 +132,8 @@ class Card:
     made: datetime
     rule: str
     reviewed: bool = False
+    code_url: str = ""
+    code_pending: bool = False
 
 
 class Archive:
@@ -175,7 +178,18 @@ class Archive:
                 PRAGMA user_version=7;
                 COMMIT;
             """)
-        elif version != 7:
+        if version < 8:
+            self.conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS code_releases (
+                    paper TEXT PRIMARY KEY, url TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL REFERENCES publications(fingerprint),
+                    seen INTEGER NOT NULL DEFAULT 0
+                );
+                PRAGMA user_version=8;
+                COMMIT;
+            """)
+        elif version != 8:
             raise ValueError("El perfil requiere otra versión de RADAR")
 
     def close(self):
@@ -357,7 +371,7 @@ class Archive:
             ensure_ascii=False,
         )
         prev = self.conn.execute(
-            """SELECT d.* FROM decisions d JOIN works w ON d.id=w.latest
+            """SELECT d.*, w.read FROM decisions d JOIN works w ON d.id=w.latest
                                     WHERE w.key=?""",
             (key,),
         ).fetchone()
@@ -376,6 +390,15 @@ class Archive:
             ).fetchone()
             if raw:
                 previous = _unpack(raw[0], old["primary"])
+                if (
+                    prev["read"]
+                    and d.status != "withdrawn"
+                    and (url := new_code(previous, d.primary, d.members))
+                ):
+                    self.conn.execute(
+                        "INSERT OR IGNORE INTO code_releases(paper,url,fingerprint) VALUES (?,?,?)",
+                        (d.primary.work_id, url, d.primary.id),
+                    )
                 changed = any(
                     getattr(previous, k) != getattr(d.primary, k)
                     for k in ("title", "text", "version", "work_id")
@@ -430,6 +453,14 @@ class Archive:
             and d.status != "withdrawn"
         )
         reviewed = bool(row["approved"] and d.status == "follow")
+        code = announced(d.primary) if d.status != "withdrawn" else ""
+        pending = bool(
+            code
+            and self.conn.execute(
+                "SELECT 1 FROM code_releases WHERE paper=? AND url=? AND seen=0",
+                (d.primary.work_id, code),
+            ).fetchone()
+        )
         return Card(
             key,
             d,
@@ -440,6 +471,8 @@ class Archive:
             parse_time(row["made"]),
             row["rule"],
             reviewed,
+            code,
+            pending,
         )
 
     def record_front(self, now, cards, recap):
@@ -539,6 +572,17 @@ class Archive:
                         (start, stamp(now)),
                     )
                 ]
+            elif mode == "updates":
+                keys = [
+                    r[0]
+                    for r in self.conn.execute("""
+                    SELECT DISTINCT p.work FROM code_releases c
+                    JOIN publications p ON p.fingerprint=c.fingerprint
+                    JOIN works w ON w.key=p.work
+                    WHERE c.seen=0 AND w.read=1 AND w.vote>=0 ORDER BY w.position
+                """)
+                ]
+                return [card for k in keys if (card := self.get(k)).code_pending]
             elif mode == "saved":
                 keys = [
                     r[0]
@@ -627,6 +671,11 @@ class Archive:
     def action(self, key, name) -> tuple[bool, int]:
         with self.transaction():
             before = self.get(key)
+            if name == "read" and before.code_pending:
+                self.conn.execute(
+                    "UPDATE code_releases SET seen=1 WHERE paper=?",
+                    (before.decision.primary.work_id,),
+                )
             ops = {
                 "read": ("read", 1),
                 "save": ("saved", not before.saved),

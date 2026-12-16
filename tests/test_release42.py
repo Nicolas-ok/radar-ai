@@ -59,7 +59,7 @@ class Release(unittest.TestCase):
             self.addCleanup(db.close)
             current = db.get(c.key)
             self.assertTrue(current.read and current.saved and current.vote == 1)
-            self.assertEqual(db.conn.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(db.conn.execute("PRAGMA user_version").fetchone()[0], 8)
             with redirect_stdout(io.StringIO()) as out:
                 reader.why(db, c.key, NOW)
             self.assertNotIn("Presentado el", out.getvalue())

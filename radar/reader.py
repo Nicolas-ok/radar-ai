@@ -156,7 +156,7 @@ def front(
     if shared:
         source, kind = next(iter(labels))
         notes.append(f"{source} · {kind}")
-    if cards and all(c.read for c in cards):
+    if cards and all(c.read and not c.code_pending for c in cards):
         notes.append(tr("Edición leída", "Edition read"))
     if raw and cards:
         notes.append(tr("Extracto original", "Original excerpt"))
@@ -165,10 +165,12 @@ def front(
     blocks = []
     for n, (card, summary) in enumerate(zip(cards, summaries, strict=True)):
         d = card.decision
-        flags = (tr("Leído · ", "Read · ") if card.read else "") + (
+        flags = (tr("Leído · ", "Read · ") if card.read and not card.code_pending else "") + (
             tr("Guardado · ", "Saved · ") if card.saved else ""
         )
-        if card.changed:
+        if card.code_pending:
+            flags += tr("Código disponible · ", "Code available · ")
+        elif card.changed:
             flags += tr("Actualizado · ", "Updated · ")
         passage = reading_text(summary) if summary else _focus(d.passage, width - 5)
         passage = clean(re.sub(r"https?://\S+", "…", passage))
@@ -339,6 +341,14 @@ def detail(card, summary=None, evidence=False):
     d = card.decision
     p = d.primary
     lines = [_label(card), _title(card, summary), ""]
+    if getattr(card, "code_url", ""):
+        lines.extend(
+            [
+                tr("Los autores anuncian código en ", "Authors announce code in ") + p.version,
+                card.code_url,
+                "",
+            ]
+        )
     if evidence:
         lines.extend([clean(p.url), clean(p.source + " " + p.version), ""])
         if summary:
@@ -504,7 +514,9 @@ def why(db, key, now):
             )
             + (" · " + ", ".join(map(translated, matching)) if matching else "")
         )
-    if d.published_at and now - d.published_at > timedelta(hours=72):
+    if c.code_pending:
+        print(tr("Vuelve por el anuncio de código", "Back because of the code announcement"), c.code_url)
+    elif d.published_at and now - d.published_at > timedelta(hours=72):
         print(tr("Fuera de ventana para nuevos lugares.", "Outside the window for new slots."))
     print(clean(d.primary.title))
     for label, items in (

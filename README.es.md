@@ -53,6 +53,8 @@ Enter abre la ficha y marca la lectura. Desde la lista podés pulsar `e` para ve
 4. En seguimiento
 5. Mis preferencias
 
+Si una versión posterior numerada de arXiv anuncia código en el resumen con un enlace nuevo a GitHub o GitLab, un paper que leíste puede volver dentro del cupo de diez. Abrilo para ver el enlace y marcar el aviso como visto. RADAR reconoce frases habituales en inglés. No monitorea ni verifica repositorios.
+
 En preferencias, `a` alterna los avisos, `r` la actualización automática y `c` el título original en la vista previa amplia. Se guardan en `lector.json` dentro del perfil. En demo son temporales. Los pesos de tus temas reflejan tus votos.
 
 En portada, `r` consulta las fuentes pendientes. Con actualización automática, el lector comprueba los vencimientos cada minuto mientras está abierto. Respeta los intervalos por fuente y puede reordenar la selección provisional al recibir noticias. Con modelo local, volvé a entrar a Hoy para asignar vacantes. Al cambiar el día, Tab y 1 abre la nueva edición.

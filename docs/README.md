@@ -1,4 +1,6 @@
-# How RADAR 4.2 works
+# How RADAR works
+
+[User guide](guide.md) · [Guía en español](guide.es.md) · [Quick start](../README.md)
 
 1. Public feeds supply articles and research. A local SQLite archive stores source records and refresh status. A successful request can still carry a notice about incomplete data.
 2. The reader evaluates the available text, applies language and editorial checks, ranks eligible stories using local preferences and fills remaining space from the week. Ten is a ceiling. Votes influence future rankings without guaranteeing a place.

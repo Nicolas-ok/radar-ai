@@ -1,3 +1,3 @@
 # RADAR
 
-[English guide and installation](../README.md) · [Manual en castellano](../README.es.md)
+[Quick start](../README.md) · [User guide](guide.md) · [Guía en español](guide.es.md)

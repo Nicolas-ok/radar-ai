@@ -1,11 +1,21 @@
 # Changelog
 
-## Unreleased
+## 4.3.0
 
-- See unread additions since the previous visit, vote feedback and changes to followed projects. The compact and wide terminal layouts share navigation and visual cues.
-- Look for revisions in Saved. Archive schema 10 preserves earlier bookmarks without guessing which version was saved. Back up your profile before upgrading.
-- Inspect test conditions, limitations and code release announcements. Editorial rules 4.7.0 preserve more experimental context. See the [evaluation and its limits](docs/research/validacion-rad52-57.md).
-- Search Today, saved stories and reading history with `/`. Copy one story with `y` or export selections as links, Markdown or JSON.
+### A clearer daily edition
+
+- See unread additions since your previous visit in the same language. Vote feedback explains which topics are affected and when preferences apply.
+- Follow a tool from a story with `t`. Open My projects with `m` to see reported changes and the original wording. In Saved, ↻ marks changes since you saved a story.
+- Preview findings, limits, sources and test conditions in compact or wide terminals. Code announcements distinguish a planned release from an author-provided link. RADAR does not verify repositories or reproduce results.
+
+### Evidence and reuse
+
+- Editorial rules 4.7.0 keep measurements with their tasks, baselines and conditions. Review the [evaluation and its limits](docs/research/validacion-rad52-57.md).
+- Search Today, saved stories and reading history with `/`. Press `y` to copy one story with its context and source. Export selections as links, Markdown or JSON.
+
+### Before upgrading
+
+Close RADAR and back up your profile before running `pipx upgrade radar-lector`. The first launch migrates older archives to schema 10. Existing bookmarks, votes and reading state are preserved. Earlier bookmarks have no retroactive comparison.
 
 ## 4.2.0
 

@@ -43,6 +43,32 @@ class Edition(unittest.TestCase):
             ui.handle("?")
             self.assertEqual(before, ui.frame(width, height))
 
+    def test_shared_navigation(self):
+        from radar.i18n import using
+
+        self.db.ingest(eleven(), NOW)
+        for lang in ("es", "en"):
+            with using(lang):
+                ui = self.session()
+                for key in ("", "\r", "e", "b", "i", "b", "b", "?", "b", "s", "b", "m", "b", "\t", "5"):
+                    if key:
+                        ui.handle(key)
+                    for width, height in ((42, 16), (80, 24), (138, 30)):
+                        with self.subTest(lang=lang, view=ui.view, width=width):
+                            ui.styled = True
+                            screen = ui.frame(width, height)
+                            ui.styled = False
+                            plain = ui.frame(width, height)
+                            self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", screen), plain)
+                            self.assertEqual(len(plain.splitlines()), height)
+                            self.assertLess(max(map(len, plain.splitlines())), width)
+                            if width >= 80:
+                                self.assertIn("\x1b[1;36mRADAR", screen)
+                            self.assertIn("\x1b[36m", screen.splitlines()[-1])
+                            if ui.view != "list" or ui.mode == "profile":
+                                header = next(line for line in screen.splitlines() if line)
+                                self.assertIn("\x1b[1;36m", header.removeprefix("\x1b[1;36mRADAR"))
+
     def test_every_section(self):
         self.db.ingest(eleven(), NOW)
         ui = self.session()

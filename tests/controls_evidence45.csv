@@ -1,0 +1,31 @@
+fecha,fuente,prioridad,motivo
+2026-05-21,https://arxiv.org/abs/2605.21710v1,P,Diferenciar tasas en simulación y hardware.
+2026-05-21,https://arxiv.org/abs/2605.21975v1,R,Dos tamaños de modelo y varias referencias sin desglose suficiente.
+2026-05-21,https://arxiv.org/abs/2605.22047v1,P,La búsqueda adicional empeora dos medidas frente al contexto completo.
+2026-05-21,https://arxiv.org/abs/2605.22138v1,R,Rangos entre modelos y tareas heterogéneos.
+2026-05-21,https://arxiv.org/abs/2605.22175v1,P,Menor detección no significa que el código tenga menos defectos.
+2026-05-28,https://arxiv.org/abs/2605.29712v1,P,Ahorro de tokens condicionado por la comparación de calidad.
+2026-05-28,https://arxiv.org/abs/2605.29822v1,R,Máximo de una métrica especializada.
+2026-05-28,https://arxiv.org/abs/2605.29901v1,R,Ablación de componentes sin una aplicación directa clara.
+2026-05-28,https://arxiv.org/abs/2605.29932v1,R,Una métrica visual no equivale a beneficio clínico.
+2026-05-28,https://arxiv.org/abs/2605.30014v1,R,Calidad agregada sin interpretación de la escala.
+2026-06-04,https://arxiv.org/abs/2606.05395v1,R,La afirmación de novedad necesita una comparación.
+2026-06-04,https://arxiv.org/abs/2606.05844v1,P,Contrastar detección y falsos positivos en el mismo escenario.
+2026-06-04,https://arxiv.org/abs/2606.06117v1,R,Garantía teórica de aplicación especializada.
+2026-06-04,https://arxiv.org/abs/2606.06212v1,P,Separar eficacia y seguridad en reparación de configuraciones.
+2026-06-04,https://arxiv.org/abs/2606.06284v1,P,Reducción de herramientas visibles con resultado comparable.
+2026-06-11,https://arxiv.org/abs/2606.12392v1,R,Tarea específica de poesía.
+2026-06-11,https://arxiv.org/abs/2606.12550v1,P,Tasa de éxito e intervenciones por misión.
+2026-06-11,https://arxiv.org/abs/2606.12658v1,R,Problema numérico especializado.
+2026-06-11,https://arxiv.org/abs/2606.12699v1,R,Pronósticos médicos con dos métricas distintas.
+2026-06-11,https://arxiv.org/abs/2606.12940v1,R,La reducción del diccionario exige confirmar calidad.
+2026-06-18,https://arxiv.org/abs/2606.19509v1,P,Separar desacuerdo y exactitud.
+2026-06-18,https://arxiv.org/abs/2606.19559v1,P,Dos referencias con ventajas distintas.
+2026-06-18,https://arxiv.org/abs/2606.19598v1,P,Detección de fallos robóticos expresada en puntos.
+2026-06-18,https://arxiv.org/abs/2606.19632v1,R,Método formal sin evaluación práctica delimitada en el pasaje.
+2026-06-18,https://arxiv.org/abs/2606.19710v1,P,Duplicación en documentos largos con antes y después.
+2026-06-25,https://arxiv.org/abs/2606.25894v1,R,Benchmark interno y externo con métricas distintas.
+2026-06-25,https://arxiv.org/abs/2606.26002v1,P,Compresión con pérdidas de exactitud fuera de una configuración.
+2026-06-25,https://arxiv.org/abs/2606.26057v1,R,Verificación limitada a propiedades específicas.
+2026-06-25,https://arxiv.org/abs/2606.27009v1,P,Ahorro de tokens y control de calidad con un resultado adverso.
+2026-06-25,https://arxiv.org/abs/2606.27146v1,R,Mejora promedio sin desglose por tarea.

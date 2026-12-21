@@ -12,6 +12,18 @@ _REPO = re.compile(
 )
 
 
+_PLANNED = re.compile(
+    r"(?:^|[.!?]\s+|\n)(?:(?:our |the )?(?:source )?code will be (?:made )?"
+    r"(?:publicly )?(?:available|released|open[- ]sourced)|we will release (?:our |the )?"
+    r"(?:source )?code)\b",
+    re.I | re.ASCII,
+)
+
+
+def planned(item):
+    return item.feed in {"arxiv", "arxiv_apps"} and bool(_PLANNED.search(item.text))
+
+
 def announced(item):
     if item.feed in {"arxiv", "arxiv_apps"} and item.work_id:
         match = _REPO.search(item.text)

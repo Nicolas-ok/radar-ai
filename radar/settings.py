@@ -70,6 +70,7 @@ class Settings:
     on_demand: bool = False
     semantic: bool = False
     language: str = "auto"
+    bilingual: bool = False
 
     @property
     def curated(self):
@@ -85,13 +86,35 @@ class Settings:
         return "hibrido" if self.mode == "hibrido" else "redaccion"
 
 
+def _xdg(name: str) -> Path | None:
+    path = Path(os.getenv(name, ""))
+    return path if path.is_absolute() else None
+
+
 def profile() -> Path:
-    return Path(os.getenv("RADAR_HOME") or "~/.radar").expanduser()
+    if override := os.getenv("RADAR_HOME"):
+        return Path(override).expanduser()
+    legacy = Path.home() / ".radar"
+    if legacy.exists():
+        return legacy
+    data = _xdg("XDG_DATA_HOME")
+    base = Path.home() / ".local/share/radar"
+    if data or _xdg("XDG_CONFIG_HOME") or (base / "radar.sqlite3").is_file():
+        return data / "radar" if data else base
+    return legacy
+
+
+def config_dir(home: Path) -> Path:
+    if os.getenv("RADAR_HOME") or home == Path.home() / ".radar" or home != profile():
+        return home
+    return (_xdg("XDG_CONFIG_HOME") or Path.home() / ".config") / "radar"
 
 
 def load(home: Path, available) -> Settings:
     home.mkdir(parents=True, mode=0o700, exist_ok=True)
-    path = home / "config.toml"
+    config = config_dir(home)
+    config.mkdir(parents=True, mode=0o700, exist_ok=True)
+    path = config / "config.toml"
     if not path.exists():
         try:
             with path.open("x", encoding="utf-8") as file:
@@ -104,8 +127,9 @@ def load(home: Path, available) -> Settings:
     preferences = data.get("preferences", {})
     if (
         not isinstance(preferences, dict)
-        or preferences.keys() - {"personalize", "semantic", "language"}
+        or preferences.keys() - {"personalize", "semantic", "language", "bilingual"}
         or preferences.get("language", "auto") not in ("en", "es", "auto")
+        or type(preferences.get("bilingual",False)) is not bool
         or type(preferences.get("semantic", False)) is not bool
         or type(preferences.get("personalize", True)) is not bool
     ):
@@ -117,7 +141,7 @@ def load(home: Path, available) -> Settings:
         or ollama.keys()
         - (
             Settings.__annotations__.keys()
-            - {"active", "personalize", "on_demand", "semantic", "language"}
+            - {"active", "personalize", "on_demand", "semantic", "language", "bilingual"}
         )
         or sources.keys() - set(available)
         or any(type(v) is not bool for v in sources.values())

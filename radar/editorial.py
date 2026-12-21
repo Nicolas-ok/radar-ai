@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from .core import Decision, Item, canonical_url, clean, fold, normalize_work, parse_time, utc
+from .conditions import body_terms, conflicts, qualifiers
+from .core import (
+    Decision,
+    EvidenceWindow,
+    Item,
+    canonical_url,
+    clean,
+    fold,
+    normalize_work,
+    parse_time,
+    utc,
+)
 from .plain import notation
 
 ORIGINALS = {"preprint", "journal", "lab"}
@@ -71,12 +82,14 @@ def _signature(item: Item) -> tuple:
     title = _words(item.title)
     body = _words(item.text[:1200])
     figures = set(re.findall(r"\b\d+(?:[.,]\d+)?", item.text[:1200]))
-    return title, body, figures
+    return title, body, figures, qualifiers(item.title), body_terms(item.text)
 
 
 def _similar(one: tuple, two: tuple) -> bool:
-    a, x, m = one
-    b, y, n = two
+    a, x, m, left, left_body = one
+    b, y, n, right, right_body = two
+    if left != right or conflicts(left_body, right_body):
+        return False
     common = len(a & b)
     same_title = common >= 4 and common >= 0.75 * len(a | b)
     shared = len(x & y)
@@ -330,6 +343,7 @@ class _Reading:
     signals: tuple[str, ...]
     passage: str
     score: int = 0
+    windows: tuple[EvidenceWindow, ...] = ()
 
 
 _RATE = re.compile(
@@ -373,7 +387,8 @@ def _scientific(item: Item) -> _Reading:
             "follow", ("Contenido insuficiente para contrastar.",), tuple(clues), excerpt
         )
     sentences = _SPLIT.split(item.text)
-    normalized = [notation(sentence) for sentence in _SPLIT.split(text)]
+    offsets = [0, *(match.end() for match in _SPLIT.finditer(item.text))]
+    normalized = [notation(fold(sentence)) for sentence in sentences]
     findings = []
     for i, result in enumerate(normalized):
         proof = _THEORY.search(result) and _FORMAL.search(result)
@@ -482,11 +497,15 @@ def _scientific(item: Item) -> _Reading:
             (s for s, n in zip(sentences, normalized, strict=True) if _LIMIT.search(n)), ""
         )
         reasons = ("Límite declarado · " + limits,) if limits else ()
+        last = min(i + 1, len(sentences) - 1)
+        span = EvidenceWindow(offsets[i], offsets[i] + len(sentences[i]), offsets[start],
+                              offsets[last] + len(sentences[last]), score)
         findings.append(
-            _Reading("eligible", reasons, tuple(signals), window[begin : begin + 480], score)
+            _Reading("eligible", reasons, tuple(signals), window[begin : begin + 480], score, (span,))
         )
     if findings:
-        return max(findings, key=lambda r: r.score)
+        winner = max(findings, key=lambda r: r.score)
+        return replace(winner, windows=tuple(r.windows[0] for r in findings))
     if _TEST.search(text):
         clues.append("menciona una evaluación")
     reason = "No se pudo vincular la tarea con un resultado material respaldado."
@@ -592,6 +611,7 @@ def _decision(group: list[Item], now: datetime, assess, arrival, include_week=Fa
         review.passage,
         review.score,
         published,
+        review.windows,
     )
 
 

@@ -303,6 +303,10 @@ def _outcome(sentence):
 
 
 def _metric(sentence):
+    from .evidence import interval
+
+    if interval(sentence):
+        return None
     m = _PAIR.search(sentence)
     if _UNSAFE.search(sentence):
         # A negative condition on the test population is not a denial of the result.
@@ -836,7 +840,7 @@ def publishable(d):
         )
     for language in ("es", "en"):
         with using(language):
-            story = edition_brief(d) or {}
+            story = edition_brief(d, excerpts=False) or {}
         if (
             story.get("uncertain")
             or story.get("purpose_only")
@@ -972,9 +976,29 @@ def brief(d):
         return _compose(d)
 
 
-def edition_brief(d):
+def edition_brief(d, *, excerpts=True):
+    from .evidence import include_findings
+
+    return include_findings(d, _edition_brief(d, excerpts=excerpts))
+
+
+def _edition_brief(d, *, excerpts):
     story = _compose(d) if english() else brief(d)
-    if not story or story.get("uncertain") or story.get("purpose_only"):
+    incomplete = not story or story.get("uncertain") or story.get("purpose_only")
+    if excerpts and not (story or {}).get("keep_scope") and (
+        incomplete
+        or not story.get("use")
+        or (
+            story.get("family")
+            and not story.get("headline")
+            and "→" not in story.get("fact", "")
+        )
+    ):
+        from .conditions import research_quote
+
+        if quote := research_quote(d):
+            return quote
+    if incomplete:
         return story
     title = story.get("title", "")
     # A subject or a question is an index label, not the result of a study.
@@ -986,28 +1010,51 @@ def edition_brief(d):
 
 
 def _compose(d):
+    from .evidence import abstain, grounded
+
+    story = _draft(d)
+    if story and not story.get("news") and not grounded(d, story):
+        return abstain(d)
+    return story
+
+
+def _draft(d):
     from . import discovery
+    from .contrasts import paired, qualify
+    from .evidence import abstain, range_story
+    from .experiment import describe, unresolved
+    from .joint import combined
+    from .results import measured_result
 
     if discovery.article(d) and publishable(d):
         return discovery.brief(d)
-    from .contrasts import paired, qualify
 
-    if d.score and d.status in {"eligible", "weekly"} and (contrast := qualify(d) or paired(d)):
-        return contrast
-    if d.status in {"eligible", "weekly"} and d.score and (comparison := _separate_maxima(d)):
+    # Keep unresolved task measurements out of the generic reading.
+    if d.status == "eligible":
+        if experiment := describe(d):
+            return experiment
+        if unresolved(d):
+            return abstain(d)
+        if joint := combined(d):
+            return joint
+    if d.status != "withdrawn" and (bounded := range_story(d)):
+        return bounded
+    if measured := measured_result(d):
+        return measured
+
+    scored = d.score and d.status in {"eligible", "weekly"}
+    if scored and (comparison := qualify(d) or paired(d) or _separate_maxima(d)):
         return comparison
+
     story = _render(d)
-    if d.status in {"eligible", "weekly"} and d.score and story:
+    if scored and story:
+        from .outcomes import recover
         from .scoped import render
 
         if not story.get("use") or d.passage.count("%") > 1:
-            scoped = render(d)
-            if scoped:
+            if scoped := render(d):
                 return scoped
-    if d.status in {"eligible", "weekly"} and d.score and story and story.get("uncertain"):
-        from .outcomes import recover
-
-        if recovered := recover(d):
+        if story.get("uncertain") and (recovered := recover(d)):
             return recovered
     if story and story.get("uncertain"):
         from .meaning import explain_purpose

@@ -54,12 +54,13 @@ class Release(unittest.TestCase):
                 db.action(c.key, action)
             db.close()
             with closing(sqlite3.connect(path)) as conn:
-                conn.executescript("DROP TABLE IF EXISTS front_pages; PRAGMA user_version=6;")
+                conn.executescript("ALTER TABLE works DROP COLUMN saved_id; DROP TABLE IF EXISTS front_pages; PRAGMA user_version=6;")
             db = Archive(path)
             self.addCleanup(db.close)
             current = db.get(c.key)
             self.assertTrue(current.read and current.saved and current.vote == 1)
-            self.assertEqual(db.conn.execute("PRAGMA user_version").fetchone()[0], 8)
+            self.assertEqual(db.conn.execute("PRAGMA user_version").fetchone()[0], 10)
+            self.assertIsNone(current.saved_item)
             with redirect_stdout(io.StringIO()) as out:
                 reader.why(db, c.key, NOW)
             self.assertNotIn("Presentado el", out.getvalue())

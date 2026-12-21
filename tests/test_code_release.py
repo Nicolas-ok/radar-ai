@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from radar.archive import Archive
 from radar.explore import with_week
+from radar.i18n import using
 from radar.reader import detail
 from tests.test_archive import NOW, ready_dataset
 
@@ -46,6 +47,27 @@ class CodeRelease(unittest.TestCase):
         self.assertIn(URL, detail(self.db.get(card.key)))
         self.db.ingest([replace(revision(), feed="arxiv_apps")], later)
         self.assertFalse(with_week(self.db, later, [])[0])
+
+    def test_code_evidence_distinguishes_intent_from_observed_links(self):
+        for message, expected in (
+            ("Our code will be available at ", "Authors plan to release code"),
+            ("Our code is now available at ", "Code link from authors"),
+            ("We used baseline code from ", ""),
+            ("Our code will not be released at ", ""),
+        ):
+            with self.subTest(message=message), using("en"):
+                paper = revision(message)
+                db = Archive(":memory:")
+                self.addCleanup(db.close)
+                db.ingest([replace(paper, published_at=NOW)], NOW)
+                card = db.get(db.conn.execute("SELECT key FROM works").fetchone()[0])
+                for evidence in (False, True):
+                    lines = detail(card, evidence=evidence)
+                    text = " ".join(lines)
+                    self.assertEqual("Authors plan to release code" in text, expected.startswith("Authors"))
+                    self.assertEqual("Code link from authors" in text, expected.startswith("Code"))
+                    self.assertEqual(URL in lines, expected.startswith("Code"))
+                    self.assertEqual("reproduction unverified" in text, expected.startswith("Code"))
 
     def test_no_promise_or_baseline(self):
         for message in ("Our code will be available at ", "We used baseline code from "):

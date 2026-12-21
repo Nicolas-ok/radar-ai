@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- See unread additions since the previous visit, vote feedback and changes to followed projects. The compact and wide terminal layouts share navigation and visual cues.
+- Look for revisions in Saved. Archive schema 10 preserves earlier bookmarks without guessing which version was saved. Back up your profile before upgrading.
+- Inspect test conditions, limitations and code release announcements. Editorial rules 4.7.0 preserve more experimental context. See the [evaluation and its limits](docs/research/validacion-rad52-57.md).
+- Search Today, saved stories and reading history with `/`. Copy one story with `y` or export selections as links, Markdown or JSON.
+
 ## 4.2.0
 
 - Explore six fictional stories offline in English or Spanish, including saving and reading, without creating a profile.

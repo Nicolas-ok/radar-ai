@@ -144,6 +144,36 @@ class History(unittest.TestCase):
         self.assertEqual(db.listing("week", NOW), [])
         self.assertEqual(db.count_slots(), 1)
 
+    def test_saved_comparison_uses_original_snapshot_until_resaved(self):
+        from radar.settings import Settings
+        from radar.terminal import Session
+
+        paper = replace(ready_dataset()[0], work_id="arxiv:2606.34567", version="v1")
+        self.db.ingest([paper], NOW)
+        key = self.db.listing("today", NOW, True)[0].key
+        self.db.action(key, "save")
+        self.db.ingest([replace(paper, text=paper.text + "   ")], NOW)
+        self.assertFalse(self.db.get(key).revised_since_save)
+        for version in ("v2", "v3"):
+            self.db.ingest([replace(paper, version=version)], NOW + timedelta(hours=1))
+        undo = self.db.action(key, "save")
+        self.db.restore(key, undo)
+
+        def saved():
+            ui = Session(self.db, Settings(()), "saved", NOW + timedelta(hours=2), True, False)
+            ui.styled = False
+            return ui.frame(80, 24)
+
+        card = self.db.get(key)
+        same = replace(card.decision.primary, text="Pressure in μPa")
+        before = replace(same, text=r"Pressure in $\mu$Pa")
+        formatted = replace(card, saved_item=before, decision=replace(card.decision, primary=same))
+        self.assertFalse(formatted.revised_since_save)
+        self.assertIn("Desde que guardaste · v1 → v3", saved())
+        self.db.action(key, "save")
+        self.db.action(key, "save")
+        self.assertNotIn("Desde que guardaste", saved())
+
     def test_pending_becomes_current(self):
         pending = replace(ready_dataset()[0], published_at=NOW + timedelta(minutes=1))
         self.db.ingest([pending], NOW)

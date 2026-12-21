@@ -114,7 +114,7 @@ def run(offline=False):
     home = settings.profile()
     config = (
         settings.load(home, feeds.SOURCES)
-        if (home / "config.toml").is_file()
+        if (settings.config_dir(home) / "config.toml").is_file()
         else settings.Settings(())
     )
     modes = ["base"]

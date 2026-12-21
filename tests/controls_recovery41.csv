@@ -1,0 +1,51 @@
+fecha,fuente,prioridad,motivo
+2026-08-20,https://arxiv.org/abs/2608.18558v1,R,Aplicación costera especializada con error cuantificado.
+2026-08-20,https://arxiv.org/abs/2608.18581v1,R,La evaluación por modelo requiere contexto sobre la verificación.
+2026-08-20,https://arxiv.org/abs/2608.18740v1,R,Mezcla casos sintéticos y de producción y varias métricas.
+2026-08-20,https://arxiv.org/abs/2608.18770v1,R,Satisfacción en control simulado sin definición suficiente.
+2026-08-20,https://arxiv.org/abs/2608.18827v1,R,No queda clara la métrica que mejora en las dos tareas.
+2026-08-27,https://arxiv.org/abs/2608.25744v1,R,Resultado especializado que exige explicar los métodos comparados.
+2026-08-27,https://arxiv.org/abs/2608.25768v1,R,"Útil para recuperación en turco, con condiciones de entrenamiento específicas."
+2026-08-27,https://arxiv.org/abs/2608.25934v1,P,El rendimiento de la verificación de hechos cae al cambiar de dominio.
+2026-08-27,https://arxiv.org/abs/2608.26222v1,R,Hay que separar descubrimiento en origen y transferencia.
+2026-08-27,https://arxiv.org/abs/2608.26273v1,R,Varias métricas de error y tamaños de muestra con referencias distintas.
+2026-09-03,https://arxiv.org/abs/2609.02649v1,P,Una llamada por incidente iguala al agente en dos pruebas y pierde en otras dos.
+2026-09-03,https://arxiv.org/abs/2609.02659v1,R,Demostración formal de alcance especializado.
+2026-09-03,https://arxiv.org/abs/2609.02805v1,R,El comienzo del pasaje explica el procedimiento.
+2026-09-03,https://arxiv.org/abs/2609.02846v1,R,La ablación modifica dos componentes a la vez.
+2026-09-03,https://arxiv.org/abs/2609.02981v1,P,Se puede contrastar tiempo de corrección y aciertos frente a un texto estático.
+2026-09-10,https://arxiv.org/abs/2609.10200v1,R,Afirmación de superioridad sin tamaño del efecto en el pasaje.
+2026-09-10,https://arxiv.org/abs/2609.10239v1,P,Costo y latencia por consulta con referencias concretas y alcance acotado.
+2026-09-10,https://arxiv.org/abs/2609.11029v1,P,Reducción de memorización en cinco modelos sin atribuir garantías de privacidad.
+2026-09-10,https://arxiv.org/abs/2609.11135v1,R,El máximo está condicionado por el clima.
+2026-09-10,https://arxiv.org/abs/2609.11209v1,P,Compresión con costos de latencia y calidad cuantificados.
+2026-09-17,https://arxiv.org/abs/2609.19315v1,R,Ahorro modesto frente a una variante estática.
+2026-09-17,https://arxiv.org/abs/2609.19347v1,R,Comparación contra los candidatos menos favorables.
+2026-09-17,https://arxiv.org/abs/2609.19460v1,P,Separar explícitamente cobertura y tiempo en simulación de la prueba física.
+2026-09-17,https://arxiv.org/abs/2609.19491v1,P,Recuperación más rápida con cobertura comparable en consultas concretas.
+2026-09-17,https://arxiv.org/abs/2609.19531v1,P,Sobrecosto medio y velocidad máxima deben permanecer separados.
+2026-09-24,https://arxiv.org/abs/2609.28807v1,R,La adaptación en línea necesita una comparación mejor delimitada.
+2026-09-24,https://arxiv.org/abs/2609.29045v1,P,Diferenciar el nivel de detección y la ganancia relativa.
+2026-09-24,https://arxiv.org/abs/2609.29064v1,R,Distintos conjuntos y denominadores requieren contexto.
+2026-09-24,https://arxiv.org/abs/2609.29212v1,P,Distinguir seis episodios en vivo de sesenta pruebas simuladas.
+2026-09-24,https://arxiv.org/abs/2609.29256v1,R,Métricas clínicas especializadas que requieren mayor contexto.
+2026-07-09,https://arxiv.org/abs/2607.07573v1,P,Cambia la brecha al reducir el espacio de etiquetas.
+2026-07-09,https://arxiv.org/abs/2607.07611v1,R,Métricas clínicas sin contexto de validación suficiente.
+2026-07-09,https://arxiv.org/abs/2607.07673v1,R,Resultado específico de recuperación dermatológica.
+2026-07-09,https://arxiv.org/abs/2607.07696v1,P,Combina control de equivalencia con aceleración máxima en consultas.
+2026-07-09,https://arxiv.org/abs/2607.07708v1,R,Dos disciplinas con referencias distintas.
+2026-07-16,https://arxiv.org/abs/2607.13558v1,R,Promedio entre estimaciones heterogéneas.
+2026-07-16,https://arxiv.org/abs/2607.13799v1,P,Éxito observado y tiempo en una plataforma física identificada.
+2026-07-16,https://arxiv.org/abs/2607.14049v1,R,Descripción del mecanismo sin contraste suficiente.
+2026-07-16,https://arxiv.org/abs/2607.14470v1,P,Rendimiento y memoria en tres pruebas de reconstrucción.
+2026-07-16,https://arxiv.org/abs/2607.14570v1,P,Separar éxito conjunto de finalización legítima en modo síncrono.
+2026-07-23,https://arxiv.org/abs/2607.19894v1,P,Medición relativa con referencia y costo de la defensa.
+2026-07-23,https://arxiv.org/abs/2607.19985v1,P,Duración y adaptación frente a una referencia en planificación.
+2026-07-23,https://arxiv.org/abs/2607.20323v1,R,Alcance reducido y segunda comparación imprecisa.
+2026-07-23,https://arxiv.org/abs/2607.20590v1,P,La variación entre semillas limita la utilidad de la media.
+2026-07-23,https://arxiv.org/abs/2607.20814v1,R,Similitud con un informe no demuestra acierto diagnóstico.
+2026-07-30,https://arxiv.org/abs/2607.27076v1,R,Métrica médica muy especializada.
+2026-07-30,https://arxiv.org/abs/2607.27635v1,R,Dos máximos con condiciones diferentes.
+2026-07-30,https://arxiv.org/abs/2607.27694v1,P,Velocidad y energía limitadas al acelerador evaluado.
+2026-07-30,https://arxiv.org/abs/2607.27723v1,R,Descomposición teórica de alcance especializado.
+2026-07-30,https://arxiv.org/abs/2607.28033v1,R,El pasaje introductorio describe el propósito.

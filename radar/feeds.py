@@ -428,6 +428,26 @@ def _entry(source: Source, key: str, node: ET.Element) -> tuple[Item, bool]:
     return Item(digest, name, source.kind, date, url, work_id, title, text, version, key), dated
 
 
+def date_conflict(item: Item) -> bool:
+    """Only first announcements have a comparable identifier month.
+
+    Allow a short delay between submission and announcement at month boundaries.
+    Do not date a revision from its identifier.
+    """
+    if item.version != "v1" or not item.published_at:
+        return False
+    match = re.fullmatch(r"arxiv:(\d{2})(\d{2})\.\d{4,5}", item.work_id or "")
+    if not match:
+        return False
+    year, month = (int(value) for value in match.groups())
+    if not 1 <= month <= 12:
+        return True
+    start = datetime(2000 + year, month, 1, tzinfo=UTC)
+    end = (start + timedelta(days=32)).replace(day=1)
+    grace = timedelta(days=3)
+    return not start - grace <= item.published_at < end + grace
+
+
 def _parse(key: str, body: bytes) -> Batch:
     if b"\0" in body or re.search(rb"<!\s*(?:DOCTYPE|ENTITY)\b", body, re.IGNORECASE):
         raise FeedError("XML con declaraciones no admitidas")
@@ -449,21 +469,29 @@ def _parse(key: str, body: bytes) -> Batch:
     else:
         raise FeedError("La respuesta no es un canal RSS o Atom")
     batch = Batch(total=len(entries))
-    dated = 0
+    dated = conflicts = 0
     seen = set()
     for node in entries[:3000]:
         try:
             item, has_date = _entry(SOURCES[key], key, node)
         except ValueError:
             continue
+        if date_conflict(item):
+            conflicts += 1
+            continue
         if item.id not in seen:
             seen.add(item.id)
             batch.items.append(item)
             dated += has_date
+    if conflicts:
+        warning = f"{conflicts} entradas omitidas por fecha incompatible con el identificador"
+        if not batch.items:
+            raise FeedError(warning)
+        batch.warnings.append(warning)
     if not batch.items or not dated:
         raise FeedError("Canal sin entradas fechadas con título y enlace válido")
-    if len(batch.items) < batch.total:
-        batch.warnings.append(f"{batch.total - len(batch.items)} entradas omitidas o duplicadas")
+    if len(batch.items) + conflicts < batch.total:
+        batch.warnings.append(f"{batch.total - len(batch.items) - conflicts} entradas omitidas o duplicadas")
     if len(batch.items) > dated:
         batch.warnings.append(f"{len(batch.items) - dated} sin fecha válida")
     return batch
@@ -694,7 +722,7 @@ def fetch(key: str, etag: str = "", modified: str = "", cached: bool = False) ->
     return batch
 
 
-def recent(key: str, now: datetime) -> list[Item]:
+def recent(key: str, now: datetime, *, warnings: list[str] | None = None) -> list[Item]:
     """Una página de la misma selección temática. Nunca redatar revisiones."""
     if key not in ("arxiv", "arxiv_apps"):
         raise ValueError("Canal sin archivo Atom")
@@ -705,6 +733,8 @@ def recent(key: str, now: datetime) -> list[Item]:
     if status != 200:
         raise FeedError("Archivo sin respuesta completa")
     batch = _parse(key, data)
+    if warnings is not None:
+        warnings.extend(batch.warnings)
     return [
         item
         for item in batch.items

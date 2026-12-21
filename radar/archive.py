@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .core import DAILY_LIMIT, RULE_VERSION, Decision, Item, parse_time, utc
+from .conditions import typography
+from .core import DAILY_LIMIT, RULE_VERSION, Decision, EvidenceWindow, Item, parse_time, utc
 from .preferences import VERSION, Preferences
 from .releases import announced, new_code
 
@@ -134,6 +135,30 @@ class Card:
     reviewed: bool = False
     code_url: str = ""
     code_pending: bool = False
+    previous: Item | None = None
+    saved_item: Item | None = None
+
+    @property
+    def revised_since_save(self):
+        old, current = self.saved_item, self.decision.primary
+        if not old or not _same_publication(old, current) or old.id == current.id:
+            return False
+        if self.decision.status == "withdrawn":
+            return True
+        # Two feeds can typeset the same numbered revision differently.
+        if old.version or current.version:
+            return bool(old.version and current.version and old.version != current.version)
+        return _revision(old) != _revision(current)
+
+
+def _revision(item):
+    return typography(item.title), typography(item.text), item.version, item.work_id
+
+
+def _same_publication(old, current):
+    if old.work_id or current.work_id:
+        return old.work_id == current.work_id
+    return bool(current.url and old.url == current.url)
 
 
 class Archive:
@@ -189,7 +214,19 @@ class Archive:
                 PRAGMA user_version=8;
                 COMMIT;
             """)
-        elif version != 8:
+        if version < 9:
+            self.conn.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS projects (term TEXT PRIMARY KEY, name TEXT NOT NULL);
+                PRAGMA user_version=9;
+                COMMIT;
+            """)
+        if version < 10:
+            with self.transaction():
+                if not self.conn.execute("SELECT 1 FROM pragma_table_info('works') WHERE name='saved_id'").fetchone():
+                    self.conn.execute("ALTER TABLE works ADD COLUMN saved_id TEXT")
+                self.conn.execute("PRAGMA user_version=10")
+        elif version != 10:
             raise ValueError("El perfil requiere otra versión de RADAR")
 
     def close(self):
@@ -258,6 +295,7 @@ class Archive:
                         tuple(data["signals"]),
                         data["passage"],
                         data["score"],
+                        tuple(EvidenceWindow(*w) for w in data.get("windows", ())),
                     )
                 r = _review(item)
                 self.conn.execute(
@@ -350,9 +388,10 @@ class Archive:
         row = self.conn.execute("SELECT * FROM works WHERE key=?", (alias,)).fetchone()
         if row:
             self.conn.execute(
-                """UPDATE works SET saved=max(saved,?), read=max(read,?),
+                """UPDATE works SET saved_id=CASE WHEN saved=0 THEN ? ELSE saved_id END,
+                              saved=max(saved,?), read=max(read,?),
                               vote=CASE WHEN vote=0 THEN ? ELSE vote END WHERE key=?""",
-                (row["saved"], row["read"], row["vote"], key),
+                (row["saved_id"], row["saved"], row["read"], row["vote"], key),
             )
             self.conn.execute("UPDATE slots SET work=? WHERE work=?", (key, alias))
             self.conn.execute("DELETE FROM works WHERE key=?", (alias,))
@@ -365,6 +404,7 @@ class Archive:
                 reasons=d.reasons,
                 signals=d.signals,
                 passage=d.passage,
+                windows=d.windows,
                 score=d.score,
                 status=d.status,
             ),
@@ -399,10 +439,7 @@ class Archive:
                         "INSERT OR IGNORE INTO code_releases(paper,url,fingerprint) VALUES (?,?,?)",
                         (d.primary.work_id, url, d.primary.id),
                     )
-                changed = any(
-                    getattr(previous, k) != getattr(d.primary, k)
-                    for k in ("title", "text", "version", "work_id")
-                )
+                changed = _revision(previous) != _revision(d.primary)
         self.conn.execute(
             """UPDATE works SET latest=?, position=?, status=?, published=?,
                           approved=CASE WHEN ?='withdrawn' OR ? THEN ? ELSE max(approved,?) END,
@@ -445,11 +482,12 @@ class Archive:
             data["passage"],
             data["score"],
             parse_time(row["published"]),
+            tuple(EvidenceWindow(*w) for w in data.get("windows", ())),
         )
         # Older profiles may have flagged an identical cross-listing as a correction.
         cross_only = (
             {p.feed for p in members.values()} == {"arxiv", "arxiv_apps"}
-            and len({(p.title, p.text, p.version, p.work_id) for p in members.values()}) == 1
+            and len({_revision(p) for p in members.values()}) == 1
             and d.status != "withdrawn"
         )
         reviewed = bool(row["approved"] and d.status == "follow")
@@ -461,18 +499,39 @@ class Archive:
                 (d.primary.work_id, code),
             ).fetchone()
         )
+        previous = None
+        equivalent = False
+        if row["changed"] and not cross_only and d.status != "withdrawn":
+            # Restrict comparisons to observed primary snapshots of the same work.
+            history = self.conn.execute(
+                """SELECT json_extract(detail,'$.primary') FROM decisions
+                   WHERE work=? AND id<? ORDER BY id DESC""", (key, row["latest"])
+            )
+            for (uid,) in history:
+                old = members.get(uid)
+                p = d.primary
+                if not old:
+                    continue
+                if _revision(old) == _revision(p):
+                    equivalent |= (old.title, old.text) != (p.title, p.text)
+                    continue
+                if _same_publication(old, p):
+                    previous = old
+                    break
         return Card(
             key,
             d,
             bool(row["read"]),
             bool(row["saved"]),
             row["vote"],
-            bool(row["changed"]) and not cross_only,
+            bool(row["changed"]) and not cross_only and (previous is not None or not equivalent),
             parse_time(row["made"]),
             row["rule"],
             reviewed,
             code,
             pending,
+            previous,
+            members.get(row["saved_id"]),
         )
 
     def record_front(self, now, cards, recap):
@@ -488,6 +547,16 @@ class Archive:
                     "INSERT INTO front_pages(day,language,opened,cards) VALUES(?,?,?,?)",
                     (day, lang, stamp(now), payload),
                 )
+
+    def previous_front_keys(self):
+        """Last displayed edition in this language, including earlier days."""
+        from .i18n import english
+
+        row = self.conn.execute(
+            "SELECT cards FROM front_pages WHERE language=? ORDER BY id DESC LIMIT 1",
+            ("en" if english() else "es",),
+        ).fetchone()
+        return {key for key, _ in json.loads(row[0])} if row else None
 
     def last_front(self, now):
         from .i18n import english
@@ -583,11 +652,12 @@ class Archive:
                 """)
                 ]
                 return [card for k in keys if (card := self.get(k)).code_pending]
-            elif mode == "saved":
+            elif mode in ("saved", "history"):
+                criteria = "saved=1" if mode == "saved" else "saved=1 OR read=1"
                 keys = [
                     r[0]
                     for r in self.conn.execute(
-                        "SELECT key FROM works WHERE saved=1 ORDER BY published DESC, key"
+                        f"SELECT key FROM works WHERE {criteria} ORDER BY published DESC, key"
                     )
                 ]
             else:
@@ -668,7 +738,7 @@ class Archive:
             )
         ]
 
-    def action(self, key, name) -> tuple[bool, int]:
+    def action(self, key, name) -> tuple[bool, int, str | None]:
         with self.transaction():
             before = self.get(key)
             if name == "read" and before.code_pending:
@@ -678,16 +748,20 @@ class Archive:
                 )
             ops = {
                 "read": ("read", 1),
+                "unread": ("read", 0),
                 "save": ("saved", not before.saved),
                 "useful": ("vote", 1),
                 "irrelevant": ("vote", -1),
             }
             col, value = ops[name]
             self.conn.execute(f"UPDATE works SET {col}=? WHERE key=?", (value, key))
-            return before.saved, before.vote
+            if name == "save":
+                uid = None if before.saved else before.decision.primary.id
+                self.conn.execute("UPDATE works SET saved_id=? WHERE key=?", (uid, key))
+            return before.saved, before.vote, before.saved_item.id if before.saved_item else None
 
     def restore(self, key, state):
-        self.conn.execute("UPDATE works SET saved=?,vote=? WHERE key=?", (*state, key))
+        self.conn.execute("UPDATE works SET saved=?,vote=?,saved_id=? WHERE key=?", (*state, key))
 
     def related(self, card):
         """Two possible antecedents for manual review, never evidence of novelty."""
@@ -786,4 +860,6 @@ class Archive:
             if base.get(key):
                 result[key] = base[key]
         result["evidence"] = list(dict.fromkeys(result["evidence"] + base.get("evidence", [])))
-        return result if readable(result) else None
+        from .evidence import grounded
+
+        return result if readable(result) and grounded(d, result) else None

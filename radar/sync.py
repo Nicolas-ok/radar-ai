@@ -276,10 +276,10 @@ def _run_sync(db, conf, now, pending):
                 db.ingest(items, now, updates)
                 items = []
     db.ingest(items, now, updates)
-    _recover(db, now, updates, curated=conf.curated)
+    _recover(db, now, updates, curated=conf.curated, bilingual=conf.bilingual)
 
 
-def _recover(db, now, updates, *, curated=False):
+def _recover(db, now, updates, *, curated=False, bilingual=False):
     """Complemento acotado. Un fallo no invalida los RSS ya guardados."""
     from .core import DAILY_LIMIT
     from .explore import with_week
@@ -288,13 +288,16 @@ def _recover(db, now, updates, *, curated=False):
         row = updates.get(key)
         if not row or not row["ok"] or (row["total"] and not db.has_data(key)):
             continue
-        edition, _ = with_week(db, now, db.listing("today", now), curated=curated)
+        edition, _ = with_week(db, now, db.listing("today", now), curated=curated, bilingual=bilingual)
         if len(edition) >= DAILY_LIMIT:
             break
         # Keep a single request in flight, including the preceding RSS poll.
         time.sleep(3)
         try:
-            records = feeds.recent(key, now)
+            warnings = []
+            records = feeds.recent(key, now, warnings=warnings)
+            if warnings:
+                row["warnings"] = [*row.get("warnings", []), *("Archivo semanal · " + w for w in warnings)]
         except (feeds.FeedError, ValueError) as exc:
             row["archive_note"] = "Archivo semanal · " + clean(str(exc))[:90]
             row["next"] = stamp(

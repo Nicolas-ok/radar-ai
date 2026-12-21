@@ -1,5 +1,6 @@
 """Reading lists derived from approved work. Never allocate a daily slot here."""
 
+from .conditions import body_terms, conflicts
 from .core import DAILY_LIMIT, clean
 from .i18n import english, label, tr
 from .preferences import topics
@@ -24,7 +25,7 @@ def _connected(title, summary):
     return len(subject & detail) >= 2 and len(detail - subject) >= 3
 
 
-def with_week(db, now, edition, *, curated=False):
+def with_week(db, now, edition, *, curated=False, bilingual=False):
     from collections import Counter
 
     from .archive import local_day
@@ -54,7 +55,11 @@ def with_week(db, now, edition, *, curated=False):
             if card.key in pinned:
                 pool.append((card, float("inf"), None, True))
             continue
-        if card.vote < 0 or not publishable(d) or not d.published_at:
+        if card.vote < 0 or not d.published_at:
+            continue
+        if not publishable(d) and not (
+            curated and (english() or bilingual) and (edition_brief(d) or {}).get("quote_only")
+        ):
             continue
         if card.key in updates:
             pool.append((card, float("inf"), None, True))
@@ -62,7 +67,7 @@ def with_week(db, now, edition, *, curated=False):
         if article(d):
             source = SOURCES.get(d.primary.feed)
             original = (source.language if source else "") or "en"
-            if original != ("en" if english() else "es"):
+            if not bilingual and original != ("en" if english() else "es"):
                 continue
             if curated:
                 story = edition_brief(d) or {}
@@ -75,6 +80,8 @@ def with_week(db, now, edition, *, curated=False):
                         continue
         elif curated:
             story = edition_brief(d) or {}
+            if story.get("quote_only") and not (english() or bilingual):
+                continue
             # A measurement template alone cannot name the application.
             if story.get("family") and not story.get("headline"):
                 continue
@@ -139,9 +146,13 @@ def with_week(db, now, edition, *, curated=False):
                 continue
         item = card.decision.primary
         if article(card.decision):
-            if counts[item.source] >= 2 or any(similar(item.title, other) for other in headlines):
+            terms = body_terms(item.text)
+            if counts[item.source] >= 2 or any(
+                similar(item.title, title) and not conflicts(terms, other)
+                for title, other in headlines
+            ):
                 continue
-            headlines.append(item.title)
+            headlines.append((item.title, terms))
             counts[item.source] += 1
             articles += 1
         themes[theme] += 1
@@ -162,6 +173,36 @@ def filtered(db, cards, index):
     return [
         c for c in cards if not c.vote and topics(c.decision.primary) and prefs.adjust(c)[0] == 0
     ]
+
+
+def vote_feedback(db, card, key, *, compact=False):
+    if not db.personalize:
+        if compact:
+            return tr("Personalización apagada", "Personalization off")
+        return tr("Voto local · personalización desactivada", "Local vote · personalization off")
+    if card.decision.status == "withdrawn":
+        if compact:
+            return tr("Nota retirada", "Withdrawn story")
+        return tr(
+            "Nota retirada · voto sin efecto en tus temas",
+            "Withdrawn story · no change to your topics",
+        )
+    labels = topics(card.decision.primary)
+    if not labels:
+        if compact:
+            return tr("Sin tema reconocido", "No recognized topic")
+        return tr("Voto local · sin tema reconocido", "Local vote · no recognized topic")
+    direction = (
+        tr("Más prioridad para ", "Higher priority for ")
+        if key == "+"
+        else tr("Menos prioridad para ", "Lower priority for ")
+    )
+    subject = label(labels[0]) if len(labels) == 1 else tr(
+        f"{len(labels)} temas", f"{len(labels)} topics"
+    )
+    if compact:
+        return ("+ " if key == "+" else "− ") + subject
+    return direction + subject + tr(" · próxima selección", " · next selection")
 
 
 def explain(db, card, title):
@@ -210,15 +251,13 @@ def explain(db, card, title):
     labels = topics(d.primary)
     if labels:
         lines += ["", tr("Tus temas", "Your topics"), " · ".join(map(label, labels))]
-    if card.vote:
-        lines.append(
-            tr("Tu voto favorece estos temas.", "Your vote favors these topics.")
-            if card.vote > 0
-            else tr(
-                "Tu voto reduce el peso de estos temas.",
-                "Your vote gives these topics less weight.",
-            )
-        )
+    if card.vote and db.personalize:
+        lines.append(vote_feedback(db, card, "+" if card.vote > 0 else "-"))
+        if labels and d.status != "withdrawn":
+            lines.append(tr(
+                "El voto se reparte entre los temas. El peso de la fuente no cambia.",
+                "The vote is shared across topics. The source keeps its priority.",
+            ))
     if not db.personalize:
         lines.append(tr("Personalización desactivada.", "Personalization disabled."))
     lines += [

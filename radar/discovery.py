@@ -3,6 +3,7 @@
 import math
 import re
 
+from .conditions import qualifiers, result_sentence, title_terms
 from .core import fold
 from .i18n import tr
 
@@ -40,8 +41,18 @@ def similar(a, b):
             "show",
         }
 
+    a, b = title_terms(a), title_terms(b)
+    if a == b:
+        return True
+    # A different release, measurement or reversal can be the news itself.
+    if qualifiers(a) != qualifiers(b):
+        return False
     x, y = words(a), words(b)
-    return fold(a) == fold(b) or len(x & y) >= 3 and len(x & y) >= 0.65 * len(x | y)
+    shared = len(x & y)
+    if shared >= 3 and shared >= 0.65 * len(x | y):
+        return True
+    short, long = sorted((a, b), key=len)
+    return shared >= 5 and bool(re.search(r"(?<!\w)" + re.escape(short) + r"(?!\w)", long))
 
 
 def excerpt(item):
@@ -103,6 +114,10 @@ def lead(item, community=False):
             re.I,
         )
     ]
+    if not community:
+        results = [s for s in options if result_sentence(s)]
+        if results:
+            return max(results, key=value)
     lead = max(options, key=value, default=item.title if community else "")
     if lead and lead in sentences:
         # Pair a plain-language problem with its solution before technical setup.

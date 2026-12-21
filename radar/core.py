@@ -7,9 +7,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NamedTuple
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-RULE_VERSION = "4.0.0"
+RULE_VERSION = "4.7.0"
 DAILY_LIMIT = 10
 
 
@@ -27,6 +28,16 @@ class Item:
     feed: str = ""
 
 
+class EvidenceWindow(NamedTuple):
+    """Offsets in the immutable primary text, including the evaluation context."""
+
+    start: int
+    end: int
+    context_start: int
+    context_end: int
+    score: int
+
+
 @dataclass(frozen=True)
 class Decision:
     primary: Item
@@ -37,6 +48,7 @@ class Decision:
     passage: str
     score: int
     published_at: datetime | None
+    windows: tuple[EvidenceWindow, ...] = ()
 
 
 def utc(value: datetime) -> datetime:

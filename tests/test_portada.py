@@ -21,15 +21,59 @@ class Portada(unittest.TestCase):
         self.ui = Session(self.db, Settings(()), "today", NOW, True, False)
         self.ui.styled = False
 
+    def test_mixed_cover_at_laptop_height(self):
+        from radar.i18n import using
+
+        cards = list(self.ui.cards[:10])
+        d = cards[0].decision
+        source = "Archivo · Andrea González"
+        cards[0] = replace(cards[0], decision=replace(d, primary=replace(d.primary, source=source)))
+        briefs = [self.ui.summary(c) for c in cards]
+        briefs[-1] = dict(briefs[-1], news=True)
+        for language, caption in (("es", "Hallazgo"), ("en", "Finding")):
+            with using(language):
+                for styled in (True, False):
+                    frame = cover(
+                        cards, briefs, "today", 0, 10, "12:30", 138, 30, styled, "", "", True,
+                        recap={c.key for c in cards[2:]}, preferences=self.db.preferences(),
+                    )
+                    lines = re.sub(r"\x1b\[[0-9;]*m", "", frame).splitlines()
+                    self.assertEqual(len(lines), 30)
+                    self.assertIn(caption, frame)
+                    self.assertIn(source, frame)
+                    self.assertTrue(next(line for line in lines if "›01" in line).rstrip().endswith("Archivo"))
+                    self.assertTrue(any(line.strip().startswith("10 ") for line in lines))
+                    self.assertIn("Enter", lines[-1])
+                    self.assertEqual("\x1b" in frame, styled)
+                    if styled:
+                        headers = "Tema +Fuente" if language == "es" else "Topic +Source"
+                        self.assertRegex(frame, r"\x1b\[39m +" + headers)
+                        second = next(row for row in frame.splitlines() if " 02" in row)
+                        self.assertRegex(second, r"\x1b\[39m +[^\x1b]+\x1b\[0m$")
+                        self.assertNotIn("\x1b[2m", second)
+
+    def test_cover_hierarchy(self):
+        self.ui.styled = True
+        frame = self.ui.frame(138, 30)
+        self.assertIn("\x1b[1;36mRADAR\x1b[0m", frame)
+        self.assertIn("\x1b[1;36mHoy ·", frame)
+        self.assertRegex(frame, r"\x1b\[2m +Tema +Prueba")
+        self.assertIn("\x1b[1;7m›01", frame)
+        self.assertIn("\x1b[36mEnter\x1b[0m leer", frame.splitlines()[-1])
+        self.ui.styled = False
+        self.assertEqual(re.sub(r"\x1b\[[0-9;]*m", "", frame), self.ui.frame(138, 30))
+
     def test_focus(self):
         s = self.ui.frame(125, 41)
         for label in ("Tema", "Prueba", "Hoy · 10", "/ buscar", "Enter leer"):
             self.assertIn(label, s)
-        for label in ("En el estudio", "Pliego", "Posible uso", "Por qué importa", "e evidencia"):
+        self.assertEqual(s.count("Por qué importa"), 1)
+        self.assertIn(self.ui.summary(self.ui.card)["context"], " ".join(s.split()))
+        for label in ("En el estudio", "Pliego", "Posible uso", "e evidencia"):
             self.assertNotIn(label, s)
         self.ui.styled = True
         s = self.ui.frame(125, 41)
-        self.assertIn("48;5;", s)
+        self.assertIn("\x1b[1;7m", s)
         self.assertEqual(len(re.sub(r"\x1b\[[0-9;]*m", "", s).splitlines()), 41)
         self.ui.handle("\r")
         self.assertIn("Hoy", self.ui.frame(125, 41))
@@ -45,6 +89,26 @@ class Portada(unittest.TestCase):
         self.assertNotIn("más rápido", s)
         self.assertIn("81,03%", " ".join(detail(c, b, True)))
         self.assertIn("Por qué importa", " ".join(detail(c, b, False)))
+
+    def test_conditions_only_if_complete_and_distinct(self):
+        quote = "We measured throughput at Q4 with 16 GB VRAM."
+        result = "Latency fell by 20%."
+        d = decision(result)
+        item = replace(d.primary, text=result + " " + quote)
+        card = replace(self.ui.card, decision=replace(d, primary=item))
+
+        def show(width, rows, summary=result):
+            info = dict(title="Latency", news=True, summary=summary, limit="One device only.")
+            frame = cover([card], [info], "today", 0, 1, "", width, rows, False, "", "", True)
+            return " ".join(frame.split())
+
+        for width, rows in ((80, 24), (138, 30)):
+            frame = show(width, rows)
+            self.assertIn("Condiciones", frame)
+            self.assertIn(quote, frame)
+            self.assertIn("One device only.", frame)
+            self.assertEqual(show(width, rows, result + " " + quote).count(quote), 1)
+        self.assertNotIn("Condiciones", show(40, 10))
 
     def test_search(self):
         ui = self.ui

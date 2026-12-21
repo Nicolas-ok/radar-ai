@@ -1,14 +1,48 @@
-"""Monochrome interactive edition. Return complete frames, without terminal I/O."""
+"""Interactive terminal edition. Return complete frames, without terminal I/O."""
 
 import re
 import textwrap
 import unicodedata
 
+from .conditions import conditions, revision_note
 from .core import clean, fold
 from .i18n import english, tr
 from .i18n import label as translated
 from .preferences import topics
+from .projects import advice, change_label, matches
 from .reader import _focus, _label, _style, _title, clip, detail, reading_text
+
+# Use the terminal palette and keep selection in reverse video.
+SECONDARY = "39"
+PRIMARY_KEY = "1;7"
+BOLD = "1"
+KEY = "36"
+ACCENT = f"{BOLD};{KEY}"
+MAX_WIDTH = 112
+
+
+def _rule(width, styled, *, masthead=False):
+    lead = min(5, width) if masthead else 0
+    return _style("━" * lead, BOLD, styled) + _style("─" * (width - lead), "2", styled)
+
+
+def _footer(keys, message, width, styled):
+    if message:
+        return fit(message, width)
+    actions = re.split(r" {2,}", keys)
+    if width >= 88 and len(actions) > 1:
+        gap = (width - sum(map(cells, actions))) // (len(actions) - 1)
+        keys = (" " * min(6, max(2, gap))).join(actions)
+    text = fit(keys, width)
+    if not styled:
+        return text
+    # Contextual footers can start with a status rather than a shortcut.
+    return re.sub(
+        r"(?:^|(?<=  ))(?:Enter|Tab|Esc|n/p|1–5|↑↓|\+/−|\S)(?= |$)",
+        lambda m: _style(m[0], KEY, True),
+        text,
+    )
+
 
 SECTIONS = {
     "today": "Hoy",
@@ -37,7 +71,8 @@ def profile(db, options):
         lines.append(f"{key}   {label:<29} {yes if value else 'no'}")
     lines += [
         "",
-        (f"My topics · {votes} local votes" if english() else f"Mis temas · {votes} votos locales"),
+        tr("Mis temas · 1 voto local", "My topics · 1 local vote")
+        if votes == 1 else tr(f"Mis temas · {votes} votos locales", f"My topics · {votes} local votes"),
     ]
     if not db.personalize:
         lines.append(
@@ -49,8 +84,8 @@ def profile(db, options):
     elif not prefs.voted:
         lines.append(
             tr(
-                "Votá con + o − para orientar las próximas ediciones.",
-                "Vote with + or − to shape future editions.",
+                "Votá con + o − para orientar la próxima selección.",
+                "Vote with + or − to guide the next selection.",
             )
         )
     else:
@@ -64,13 +99,21 @@ def profile(db, options):
                 "Positive scores raise a topic's priority. Negative scores lower it.",
             ),
         ]
-    lines += [
-        "",
-        tr(
-            "Tus votos quedan en este equipo. Los cambios se aplican a los próximos lugares libres.",
-            "Votes stay on this device. Changes apply to the next available slots.",
-        ),
-    ]
+    if db.personalize:
+        lines += [
+            "",
+            tr(
+                "El voto se reparte entre los temas reconocidos.",
+                "The vote is shared across recognized topics.",
+            ),
+            tr("El peso de la fuente no cambia.", "The source keeps its priority."),
+            tr(
+                "La afinidad cambia al votar y se usa en la próxima selección.",
+                "Affinity changes when you vote and applies at the next selection.",
+            ),
+            tr("Los lugares ya fijados se conservan.", "Already assigned slots stay in place."),
+        ]
+    lines.append(tr("Tus votos quedan en este equipo.", "Votes stay on this device."))
     return lines
 
 
@@ -229,10 +272,10 @@ def _anchor(card, info, index, total, width, styled):
 
         day = local_time(card.decision.published_at).split(" · ")[0]
         title = " · ".join([clean(card.decision.primary.source), day, _label(card)])
-        return pair(title, position, width, styled, "38;5;250", "1;33")
+        return pair(title, position, width, styled, SECONDARY, BOLD)
     original = clean(card.decision.primary.title)
     title = clip(original, width - len(position) - 6) if original != _headline(card, info) else ""
-    return pair(title, position, width, styled, "38;5;249", "1;33")
+    return pair(title, position, width, styled, SECONDARY, BOLD)
 
 
 def _columns(fields, width, styled):
@@ -246,14 +289,47 @@ def _columns(fields, width, styled):
         lines.append("")
         for i, line in enumerate(_paragraph(clean(value), min(76, width - 22))):
             caption = label if not i else ""
+            code = ""
+            if label in ("Fuente", "Source", "Estado", "Status"):
+                code = SECONDARY
+            elif label in ("Hallazgo", "Finding", "En breve", "In brief"):
+                code = BOLD
             lines.append(
-                _style(
-                    f"{caption:<16}", "1;33" if label in ("Hallazgo", "Finding", "En breve", "In brief") else "0", styled
-                )
-                + "    "
-                + _style(line, "1" if label in ("Hallazgo", "Finding") else "0", styled)
+                _style(f"{caption:<20}", BOLD, styled) + _style(line, code, styled and code)
             )
     return lines
+
+
+def _insights(card, names, prefs, info=None):
+    item = card.decision.primary
+    if card.decision.status == "withdrawn":
+        return []
+    fields = []
+    hint = advice(item.title, card.code_url)
+    change, _, test = hint.partition(" · ")
+    if change and not card.code_url:
+        change = clean(item.title)
+    change = revision_note(card) or change
+    if card.changed and not change:
+        change = tr("La fuente actualizó la publicación.", "The source revised the publication.")
+    if change:
+        fields.append((tr("Qué cambió", "What changed"), change))
+    info = info or {}
+    context = info.get("context")
+    if context and context not in (reading_text(info), info.get("limit"), change, item.title):
+        fields.append((tr("Por qué importa", "Why it matters"), context))
+    if names:
+        reason = tr("Seguís ", "You follow ") + ", ".join(names)
+    elif card.saved:
+        reason = tr("Guardaste esta lectura.", "You saved this story.")
+    else:
+        positive = [translated(t) for t in topics(item) if prefs.strength(t, card.key) > 0]
+        reason = tr("Tus votos favorecen ", "Your votes favor ") + ", ".join(positive) if positive else ""
+    if reason:
+        fields.append((tr("Por qué te interesa", "Your interests"), reason))
+    if test:
+        fields.append((tr("Qué probar", "What to try"), test))
+    return fields
 
 
 def cover(
@@ -273,11 +349,17 @@ def cover(
     label="",
     date="",
     updating=False,
+    watches=(),
+    preferences=None,
+    arrivals=(),
+    first_visit=False,
+    searching=False,
 ):
     # A page is measured once, independently of the selected story.
-    margin = max(0, (width - 112) // 2)
-    width = min(width, 112)
-    spacious = width >= 88 and rows >= 34
+    margin = max(0, (width - MAX_WIDTH) // 2)
+    width = min(width, MAX_WIDTH)
+    panel = width >= 88 and rows >= 29
+    spacious = panel and rows >= 34
     gutter = 8 if spacious else 5
     start = idx - idx % page_size(rows)
     focus = idx - start
@@ -302,20 +384,55 @@ def cover(
     if date and cells(name) + cells(date) + cells(status) + 6 < width:
         name += "    " + date
     top = (
-        pair(name, status, width, styled, "", "0")
+        pair(name, status, width, styled, "", SECONDARY)
         if cells(name) + cells(status) < width
         else clip(status, width)
     )
-    lines = [top.replace("RADAR", _style("RADAR", "1;33", styled), 1)]
+    lines = [top.replace("RADAR", _style("RADAR", ACCENT, styled), 1)]
     if spacious:
         lines.insert(0, "")
-        lines.append(_style("━" * 5, "33", styled) + _style("─" * (width - 5), "2", styled))
+    if panel:
+        lines.append(_rule(width, styled, masthead=True))
     if roomy:
-        lines.append("")
+        notice = ""
+        if mode == "saved" and group and group[focus].revised_since_save:
+            selected = group[focus]
+            if selected.decision.status == "withdrawn":
+                notice = tr("La fuente retiró la publicación", "Source withdrew this publication")
+            else:
+                notice = tr("Desde que guardaste · ", "Since saved · ") + revision_note(
+                    selected, selected.saved_item
+                )
+        if searching:
+            notice = tr("Hoy · Guardados · Historial de lectura", "Today · Saved · Reading history")
+        elif mode == "today" and group and not label:
+            if arrivals:
+                count = len(arrivals)
+                notice = "● " + tr(
+                    f"Desde tu última visita · {count} sin leer que no estaban en portada"
+                    if count != 1 else "Desde tu última visita · 1 sin leer que no estaba en portada",
+                    f"Since your last visit · {count} unread, new to this front page",
+                )
+            elif first_visit:
+                notice = tr(
+                    "Hasta 10 noticias · i por qué se eligieron",
+                    "Up to 10 stories · i why they were picked",
+                )
+            if len(notice) > width - gutter:
+                notice = (
+                    tr(f"● Nuevas en portada sin leer · {count}",
+                       f"● Unread additions · {count}")
+                    if arrivals else tr("Hasta 10 noticias · i criterio", "Up to 10 stories · i criteria")
+                )
+        lines.append(" " * gutter + _style(fit(notice, width - gutter), SECONDARY, styled) if notice else "")
+    if searching:
+        recap = ()
     weekly = len(recap)
     daily = total - weekly
     section = f"{translated(SECTIONS[mode])} · {total}"
-    if mode == "today":
+    if searching:
+        section = tr("Resultados", "Results") + f" · {total}"
+    elif mode == "today":
         section = (f"Today · {daily} " if english() else f"Hoy · {daily} ") + (
             tr("nuevo", "new") if daily == 1 else tr("nuevos", "new")
         )
@@ -338,6 +455,7 @@ def cover(
     split = boundary is not None and weekly != total
     columns = width >= 74 and bool(group)
     news = any(b and b.get("news") for b in briefs)
+    column_style = SECONDARY if news else "2"
     topic_width = (12 if width >= 100 else 0) if news else (16 if width >= 96 else 12)
     last_width = 16 if news else 11
     metadata = last_width + 3 + (topic_width + 3 if topic_width else 0)
@@ -349,18 +467,22 @@ def cover(
 
     def heading(name, first=True):
         label_width = title_width if first else width - gutter
-        line = " " * gutter + _cell(name, max(1, label_width))
+        section_name = _cell(name, max(1, label_width)).rstrip()
+        line = " " * gutter + _style(section_name, ACCENT, styled)
         if first and columns:
-            line += metadata_line(
+            labels = metadata_line(
                 tr("Tema", "Topic"), tr("Fuente", "Source") if news else tr("Prueba", "Test")
             )
-        lines.append(_style(line.rstrip(), "1", styled))
+            line += " " * (label_width - cells(section_name))
+            line += _style(labels.rstrip(), column_style, styled)
+        lines.append(line)
 
     if boundary != 0 or not split:
         heading(section)
+    tracked = [matches(watches, c.decision.primary.title) for c in group]
     for n, (card, brief) in enumerate(zip(group, briefs, strict=True)):
         if n == boundary and split:
-            if spacious and n:
+            if panel and n:
                 lines.append("")
             heading(
                 (f"This week · {weekly}" if english() else f"De la semana · {weekly}"), first=n == 0
@@ -373,34 +495,46 @@ def cover(
         pad = "  " if spacious else ""
         prefix += pad
         gap = pad or " "
-        notice = tr("Código disponible · ", "Code available · ") if card.code_pending else ""
+        notice = tr("Código anunciado · ", "Code announced · ") if card.code_pending else ""
+        if mode == "saved" and card.revised_since_save:
+            notice = "↻ " + notice
+        if not label and card.key in arrivals:
+            if mark:
+                notice = "● " + notice
+            else:
+                mark = "●"
+        if tracked[n]:
+            notice = ("◆ " if card.changed or card.code_pending or not card.read else "◇ ") + notice
         title = _cell(notice + _headline(card, brief), title_width)
         right = ""
         if columns:
             item = card.decision.primary
+            source = clean(item.source)
+            # Keep the byline in the preview instead of cutting it mid-name in the list.
+            if cells(source) > last_width:
+                source = source.partition(" · ")[0]
             right = metadata_line(
-                translated(_topic(item)),
-                clean(item.source) if news else translated(_proof(card.decision)),
+                translated(_topic(item)), source if news else translated(_proof(card.decision))
             )
         if active:
             line = prefix + (mark or " ") + gap + title + right
-            lines.append(_style(line, "48;5;236;38;5;255;1", styled))
+            lines.append(_style(line, PRIMARY_KEY, styled))
         else:
             lines.append(
-                _style(prefix, "38;5;249", styled)
-                + _style(mark or " ", "1;33" if card.vote else "1", styled)
+                _style(prefix, SECONDARY, styled)
+                + _style(mark or " ", BOLD, styled)
                 + gap
-                + _style(title, "38;5;248", styled and card.read)
-                + _style(right, "38;5;250", styled)
+                + _style(title, SECONDARY, styled and card.read)
+                + _style(right, column_style, styled)
             )
     if spacious:
         lines.append("")
-    lines.append(_style("─" * width, "2", styled))
+    lines.append(_rule(width, styled))
     if group:
         card = group[focus]
         d = card.decision
         info = briefs[focus] or {}
-        indent = "    " if wide else ""
+        indent = " " * gutter if wide else ""
         body = min(84, width - len(indent))
         text = reading_text(info) or tr("Extracto original · ", "Original excerpt · ") + _focus(
             d.passage
@@ -423,7 +557,7 @@ def cover(
             for s, active in (
                 (tr("Leído", "Read"), card.read),
                 (tr("Guardado", "Saved"), card.saved),
-                (tr("Actualizado", "Updated"), card.changed),
+                (tr("Actualizado", "Updated"), card.changed and mode != "saved"),
                 (tr("Voto +", "Vote +"), card.vote == 1),
                 (tr("Voto −", "Vote −"), card.vote == -1),
             )
@@ -440,9 +574,10 @@ def cover(
                 lines.append("")
             lines.append(_anchor(card, info, idx, total, width, styled))
         room = max(1, rows - len(lines) - 2)
+        update = change_label(d) if tracked[focus] and text == d.passage else ""
         fields = [
             (
-                tr("En breve", "In brief")
+                update or tr("En breve", "In brief")
                 if info.get("news")
                 else tr("Hallazgo", "Finding")
                 if not info.get("purpose_only")
@@ -454,7 +589,16 @@ def cover(
             if anchored and info.get("news") and d.published_at
             else (tr("Fuente", "Source"), meta),
         ]
-        expanded = _columns(fields, width, styled) if spacious else []
+        condition = conditions(d.primary) if d.status != "withdrawn" else None
+        quote = condition[1] if condition else ""
+        if quote and any(quote in clean(value) for value in (text, caution, _headline(card, info))):
+            quote = ""
+        caption = tr("Condiciones", "Conditions")
+        expanded = _columns(fields, width, styled) if panel else []
+        if expanded and quote:
+            contextual = _columns([fields[0], (caption, quote), *fields[1:]], width, styled)
+            if len(contextual) <= room:
+                expanded = contextual
         if expanded and len(expanded) <= room:
             lines.extend(expanded)
         else:
@@ -464,9 +608,16 @@ def cover(
                 else []
             )
             budget = max(1, room - 1 - min(len(limit_lines), max(0, room - 2)))
+            if update and len(textwrap.wrap(update + " · " + clean(text), body)) <= budget:
+                text = update + " · " + text
             preview = textwrap.wrap(clean(text), body, max_lines=budget, placeholder="…") or [""]
             lines.extend(indent + _style(clip(t, body), "1", styled) for t in preview)
             remaining = room - 1 - len(preview)
+            if quote and len(textwrap.wrap(clean(text), body)) <= budget:
+                parts = textwrap.wrap(caption + " · " + quote, body, break_long_words=False)
+                if len(parts) + len(limit_lines) <= remaining and all(cells(p) <= body for p in parts):
+                    lines.extend(indent + part for part in parts)
+                    remaining -= len(parts)
             if limit_lines and remaining:
                 for part in textwrap.wrap(
                     tr("Límite · ", "Limit · ") + clean(caution),
@@ -476,7 +627,25 @@ def cover(
                 ):
                     lines.append(indent + clip(part, body))
             if room >= 2:
-                lines.append(indent + _style(clip(meta, body), "38;5;250", styled))
+                lines.append(indent + _style(clip(meta, body), SECONDARY, styled))
+        if mode == "today" and preferences is not None and width >= 60:
+            extra = _insights(card, tracked[focus], preferences, info)
+            if extra and len(lines) + 3 <= rows:
+                span = min(width - 20, 76)
+                blocks = [(caption, _paragraph(clean(value), span)) for caption, value in extra]
+                # Only add space between notes if all of them still fit.
+                spaced = panel and sum(1 + len(parts) for _, parts in blocks) <= rows - len(lines) - 2
+                for index, (caption, parts) in enumerate(blocks):
+                    if not index or spaced:
+                        lines.append("")
+                    available = rows - len(lines) - 2
+                    if available <= 0:
+                        break
+                    if len(parts) > available:
+                        continue
+                    for i, part in enumerate(parts):
+                        left = caption if not i else ""
+                        lines.append(_style(f"{left:<20}", BOLD, styled) + clip(part, span))
     else:
         if not label:
             empty = {
@@ -546,21 +715,28 @@ def cover(
             if label or mode != "today"
             else tr("Tab índice  ? ayuda  q", "Tab index  ? help  q")
         )
-    footer = fit(message or keys, width)
-    if not message and styled:
-        footer = re.sub(
-            r"(?<!\S)(↑↓|/|Enter|\+/−|e|g|o|q|f|s|b|Tab|\?)(?= |$)",
-            lambda m: _style(m[0], "1;33" if m[0] in ("↑↓", "Enter") else "1", True),
-            footer,
-        )
+    if not label and mode != "profile" and width >= 53:
+        shortcut = tr("m proyectos", "m projects")
+        if len(keys) + len(shortcut) + 4 <= width:
+            keys += "    " + shortcut
+        elif group:
+            keys = tr("↑↓  Enter leer  g guardar  +/− votar  / buscar  m proyectos  ?  q salir",
+                      "↑↓  Enter read  g save  +/− vote  / search  m projects  ?  q quit")
+            if len(keys) > width:
+                keys = tr("↑↓  Enter leer  m proyectos  / buscar  ?  q salir",
+                          "↑↓  Enter read  m projects  / search  ?  q quit")
+        else:
+            keys = shortcut + "  " + tr("Tab índice  ? ayuda  q salir", "Tab index  ? help  q quit")
+    footer = _footer(keys, message, width, styled)
     frame = (lines + [""] * rows)[: max(0, rows - 1)]
-    if spacious and len(lines) <= rows - 2:
-        frame[-1] = _style("─" * width, "2", styled)
+    if panel and len(lines) <= rows - 2:
+        frame[-1] = _rule(width, styled)
     return "\n".join(" " * margin + line if line else "" for line in frame + [footer])
 
 
 _PAGES = {
     "list": "Mis preferencias",
+    "projects": "Mis proyectos",
     "sources": "Fuentes",
     "why": "Criterio editorial",
     "menu": "Índice",
@@ -580,7 +756,10 @@ _HELP = (
         "Recorrer",
         (
             ("Tab", "Índice y preferencias"),
-            ("/", "Buscar en la lista. Enter aplica y b quita la búsqueda."),
+            ("t", "Seguir o dejar de seguir desde la lectura"),
+            ("← →", "Elegir otra sugerencia de proyecto"),
+            ("m", "Ver proyectos. + para seguir y − para quitar."),
+            ("/", "Buscar. En Hoy incluye Guardados y lecturas anteriores."),
             ("↑ ↓  j k", "Elegir una noticia o desplazar el texto"),
             ("Enter", "Leer la noticia seleccionada"),
             ("1–9 y 0", "Abrir por número. El 0 abre la décima."),
@@ -594,6 +773,7 @@ _HELP = (
         (
             ("e", "Consultar pasajes y fuentes"),
             ("o", "Abrir el original en el navegador"),
+            ("y", "Copiar la nota con contexto y fuente"),
             ("i", "Ver el criterio editorial"),
             ("f", "Filtrar por lectura o afinidad"),
             ("s", "Ver la cobertura y el estado de los canales"),
@@ -604,6 +784,7 @@ _HELP = (
         "Personalizar",
         (
             ("g", "Guardar o quitar de guardados"),
+            ("u", "Marcar como leída o sin leer"),
             ("+ / −", "Votar útil o irrelevante"),
             ("d", "Deshacer el último guardado o voto"),
             ("c", "En lectura, marcar como poco clara o deshacer"),
@@ -613,7 +794,7 @@ _HELP = (
 
 
 def page_height(width, rows):
-    return max(1, rows - (8 if width >= 88 and rows >= 30 else 4))
+    return max(1, rows - (7 if width >= 88 and rows >= 30 else 4))
 
 
 def _index(current, width, room, styled):
@@ -624,16 +805,16 @@ def _index(current, width, room, styled):
         if i == current:
             selected = len(body)
         line = ("› " if i == current else "  ") + f"{i + 1:02}    {translated(name)}"
-        body.append(_style(fit(line, width), "1;33" if i == current else "1", styled))
+        body.append(_style(fit(line, width), PRIMARY_KEY if i == current else BOLD, styled))
         if tall:
-            body.append(" " * 8 + _style(fit(translated(hint), width - 8), "0", styled))
+            body.append(" " * 8 + _style(fit(translated(hint), width - 8), SECONDARY, styled))
         if room >= 10:
             body.append("")
     return body, max(0, selected - room + 1)
 
 
 def _guide(width, styled):
-    body = [_style(tr("Símbolos de portada", "Front page symbols"), "1;33", styled)]
+    body = [_style(tr("Símbolos de portada", "Front page symbols"), ACCENT, styled)]
     for mark, label in (
         ("›", tr("Seleccionada", "Selected")),
         ("+", tr("Votaste útil", "Voted useful")),
@@ -643,7 +824,7 @@ def _guide(width, styled):
         ("—", tr("Tema o prueba sin identificar", "Unknown topic or test")),
     ):
         lines = textwrap.wrap(f"{mark}  {label}", width)
-        body.append(_style(mark, "1;33" if mark in "›+−" else "1", styled) + lines[0][1:])
+        body.append(_style(mark, BOLD, styled) + lines[0][1:])
         body.extend(lines[1:])
     body.extend(
         textwrap.wrap(
@@ -656,20 +837,20 @@ def _guide(width, styled):
     )
     body.append("")
     for name, items in _HELP:
-        body.append(_style(translated(name), "1;33", styled))
+        body.append(_style(translated(name), ACCENT, styled))
         for key, description in items:
             key, description = translated(key), translated(description)
             if width < 26:
                 body.extend(textwrap.wrap(key + "  " + description, width))
                 continue
             for i, line in enumerate(_paragraph(description, width - 14)):
-                body.append(_style(f"{key if not i else '':<14}", "1", styled) + line)
+                body.append(_style(f"{key if not i else '':<14}", KEY, styled) + line)
         body.append("")
     body.extend(
         textwrap.wrap(
             tr(
-                "Los votos quedan en este equipo. NO_COLOR=1 desactiva el color.",
-                "Votes stay on this device. NO_COLOR=1 turns off color.",
+                "Con personalización, + y − ajustan temas para la próxima selección, no fuentes. d deshace el último voto o guardado. NO_COLOR=1 desactiva el color.",
+                "With personalization on, + and − adjust topics for the next selection, not sources. Use d to undo the last vote or save. NO_COLOR=1 turns off color.",
             ),
             width,
         )
@@ -697,10 +878,30 @@ _HEADINGS = {
 }
 
 
-def _document(view, lines, width, styled):
+def _follow_row(name, followed, width, styled):
+    key = _style("[t]", KEY, styled)
+    action = tr("Dejar de seguir ", "Unfollow ") if followed else tr("Seguir ", "Follow ")
+    hint = "← → " + tr("otras sugerencias", "other suggestions")
+    parts = _paragraph(action + name, max(3, width - 5))
+    rows = [""]
+    for i, part in enumerate(parts):
+        prefix = "     " if i else key + "  "
+        rows.append(prefix + _style(clip(part, width - 5), SECONDARY if followed else BOLD, styled))
+    inline = len(parts) == 1 and cells(parts[0]) + 9 + cells(hint) <= width
+    hint = clip(hint, width - 5).replace("← →", _style("← →", KEY, styled), 1)
+    if inline:
+        rows[-1] += "    " + hint
+    else:
+        rows.append("     " + hint)
+    return rows
+
+
+def _document(view, lines, width, styled, project_hint=None, source=""):
     body = []
     headings = {translated(h) for h in _HEADINGS}
     for i, value in enumerate(lines):
+        if i == 2 and view == "detail" and project_hint:
+            body.extend(_follow_row(*project_hint, width, styled))
         if not value:
             if body and body[-1]:
                 body.append("")
@@ -709,7 +910,7 @@ def _document(view, lines, width, styled):
         value = clean(value)
         if view == "sources" and " · " in value and i > 2 and cells(value) < width - 1:
             name, detail_text = value.rsplit(" · ", 1)
-            body.append(pair(name, detail_text, width, styled, "", "1"))
+            body.append(pair(name, detail_text, width, styled, BOLD, SECONDARY))
             continue
         if view == "list" and re.match(r"^[arc] ", value):
             key, label = value.split(" ", 1)
@@ -721,9 +922,9 @@ def _document(view, lines, width, styled):
                         state,
                         width,
                         styled,
-                        "1",
-                        "1;33" if state in ("sí", "yes") else "0",
-                    )
+                        "",
+                        BOLD if state in ("sí", "yes") else SECONDARY,
+                    ).replace(key, _style(key, KEY, styled), 1)
                 )
                 continue
         if view == "list" and re.match(r"^[+-]\d+\.\d+ ", value):
@@ -736,7 +937,7 @@ def _document(view, lines, width, styled):
                         width,
                         styled,
                         "",
-                        "1;33" if score.startswith("+") else "1",
+                        BOLD,
                     )
                 )
                 continue
@@ -744,21 +945,36 @@ def _document(view, lines, width, styled):
             r"^(?:(?:Pasaje|Passage) [0-9]+|Título|Title) · ", value
         ):
             label, _, value = value.partition(" · ")
-            body.extend(["", _style(clip(label, width), "1;33", styled)])
-        if value in headings or value.startswith(tr("Mis temas · ", "My topics · ")):
-            code = "1;33"
+            body.extend(["", _style(clip(label, width), ACCENT, styled)])
+        if view == "projects" and (i == 0 or not lines[i - 1]):
+            code = ACCENT
+        elif view == "projects":
+            code = BOLD if re.match(r"^\d{4}-\d{2}-\d{2} ·", value) else SECONDARY
+        elif view in ("detail", "evidence") and i == 0:
+            code = SECONDARY
+        elif value.startswith(("https://", "http://")):
+            code = SECONDARY
+        elif source and i > 2 and value.startswith(source + " · "):
+            code = SECONDARY
+        elif value in headings or value.startswith(tr("Mis temas · ", "My topics · ")):
+            code = ACCENT
         elif i == 1 and view in ("detail", "evidence", "why"):
-            code = "1"
+            code = BOLD
         for line in _paragraph(value, width):
-            body.append(_style(clip(line, width), code, styled and code))
+            text = clip(line, width)
+            label, sep, rest = text.partition(" · ")
+            if sep and label in (tr("Límite", "Limit"), tr("Fuente", "Source")):
+                body.append(_style(label, ACCENT, styled) + sep + rest)
+            else:
+                body.append(_style(text, code, styled and code))
     return body
 
 
-def article(view, card, brief, lines, width, rows, styled, offset, message, menu=0, mode="today"):
+def article(view, card, brief, lines, width, rows, styled, offset, message, menu=0, mode="today", project_hint=None, contextual_keys=""):
     """A stable frame with independently scrollable content."""
     room = page_height(width, rows)
     wide = width >= 88 and rows >= 30
-    span = min(width, 112)
+    span = min(width, MAX_WIDTH)
     measure = min(span, 78)
     if view == "menu":
         body, offset = _index(menu, measure, room, styled)
@@ -775,7 +991,8 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
                 lines = [line for line in lines if not line.startswith("Original · ")]
         if view == "why":
             lines = ["", *lines[1:]]
-        body = _document(view, lines, measure, styled)
+        source = clean(card.decision.primary.source) if view == "detail" else ""
+        body = _document(view, lines, measure, styled, project_hint, source)
     last = max(0, len(body) - room)
     offset = min(offset, last)
     title = translated(_PAGES[view])
@@ -788,20 +1005,23 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
         else "   /   "
     )
     brand = "RADAR" + path if span >= 64 else ""
-    top = pair(brand + title, progress, span, styled, "", "1;33")
+    top = pair(brand + title, progress, span, styled, "", SECONDARY)
     if brand:
         top = top.replace(
             brand + title,
-            _style("RADAR", "1;33", styled)
-            + _style(path, "0", styled)
-            + _style(title, "1", styled),
+            _style("RADAR", ACCENT, styled)
+            + _style(path, SECONDARY, styled)
+            + _style(title, ACCENT, styled),
             1,
         )
-    rule = _style("─" * span, "2", styled)
-    header = [top, _style("━" * 5, "33", styled) + _style("─" * (span - 5), "2", styled)]
+    else:
+        top = top.replace(title, _style(title, ACCENT, styled), 1)
+    rule = _rule(span, styled)
+    header = [top, _rule(span, styled, masthead=True)]
     if wide:
-        header = ["", *header, "", ""]
+        header = ["", *header, ""]
     actions = {
+        "projects": tr("+ seguir   - quitar   b volver   q salir", "+ follow   - remove   b back   q quit"),
         "menu": tr(
             "↑↓ elegir   Enter abrir   1–5 sección   Tab volver   q salir",
             "↑↓ select   Enter open   1–5 section   Tab back   q quit",
@@ -815,7 +1035,8 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
             "b back   e evidence   i criteria   c clarity   g save   +/− vote   o original   q quit",
         ),
         "evidence": tr(
-            "b volver   o original   ? ayuda   q salir", "b back   o original   ? help   q quit"
+            "b volver   y copiar   o original   ? ayuda   q salir",
+            "b back   y copy   o original   ? help   q quit"
         ),
         "sources": tr(
             "b volver   r actualizar   ? ayuda   q salir", "b back   r refresh   ? help   q quit"
@@ -825,6 +1046,9 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
         ),
         "help": tr("b volver   Tab índice   q salir", "b back   Tab index   q quit"),
     }
+    if project_hint and view == "detail":
+        toggle = tr("t dejar de seguir", "t unfollow") if project_hint[1] else tr("t seguir", "t follow")
+        actions[view] = actions[view].replace("g ", toggle + "   g ", 1)
     hints = actions[view]
     if last and view != "menu":
         hints = tr("n/p página   ", "n/p page   ") + hints
@@ -844,17 +1068,7 @@ def article(view, card, brief, lines, width, rows, styled, offset, message, menu
             else (tr("n/p página  ", "n/p page  ") if last else "")
             + tr("b volver  ? ayuda  q salir", "b back  ? help  q quit")
         )
-    footer = fit(message or hints, span)
-    if styled and not message:
-        footer = re.sub(
-            r"(?<!\S)(\S+)(?= )",
-            lambda m: (
-                _style(m[0], "1;33", True)
-                if m.start() == 0 or hints[m.start() - 2 : m.start()] == "  "
-                else m[0]
-            ),
-            footer,
-        )
+    footer = _footer(contextual_keys or hints, message, span, styled)
     margin = " " * ((width - span) // 2)
     indent = " " * ((width - measure) // 2)
     visible = body[offset : offset + room]

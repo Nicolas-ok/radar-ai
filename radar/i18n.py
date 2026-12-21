@@ -41,6 +41,11 @@ def english():
     return _language.get() == "en"
 
 
+def number(value):
+    """Localize a decimal string without rounding the reported precision."""
+    return value if english() else value.replace(".", ",")
+
+
 def tr(es, en):
     return en if english() else es
 
@@ -51,6 +56,10 @@ _LABELS = {
     "Últimos siete días": "Last seven days",
     "Siete días": "Seven days",
     "Guardados": "Saved",
+    "Seguir o dejar de seguir desde la lectura": "Follow or unfollow while reading",
+    "Elegir otra sugerencia de proyecto": "Choose another project suggestion",
+    "Mis proyectos": "My projects",
+    "Ver proyectos. + para seguir y − para quitar.": "My projects. + to follow and - to remove.",
     "En seguimiento": "Watching",
     "Mis preferencias": "Preferences",
     "Todas": "All",
@@ -196,6 +205,7 @@ def notice(text):
 
 
 _NOTICES = {
+    "entradas omitidas por fecha incompatible con el identificador": "entries skipped because date and identifier disagree",
     "sin confirmación": "unconfirmed",
     "revisar identidad": "check identity",
     "coinciden título y DOI": "title and DOI match",
@@ -237,7 +247,7 @@ _LABELS.update(
         "Ajustá la lectura y consultá qué temas favorecen tus votos": "Adjust reading options and see which topics your votes favor",
         "Recorrer": "Navigation",
         "Índice y preferencias": "Index and preferences",
-        "Buscar en la lista. Enter aplica y b quita la búsqueda.": "Search this list. Enter applies and b clears the search.",
+        "Buscar. En Hoy incluye Guardados y lecturas anteriores.": "Search. Today includes saved and previously read stories.",
         "Elegir una noticia o desplazar el texto": "Select a story or scroll",
         "Leer la noticia seleccionada": "Read the selected story",
         "Abrir por número. El 0 abre la décima.": "Open a story by number. Use 0 for the tenth.",
@@ -246,6 +256,7 @@ _LABELS.update(
         "Salir": "Quit",
         "Investigar": "Research",
         "Consultar pasajes y fuentes": "Inspect passages and sources",
+        "Copiar la nota con contexto y fuente": "Copy the story with context and source",
         "Abrir el original en el navegador": "Open the original in a browser",
         "Ver el criterio editorial": "See why RADAR selected this study",
         "Filtrar por lectura o afinidad": "Filter by reading status or affinity",
@@ -253,6 +264,7 @@ _LABELS.update(
         "Consultar fuentes pendientes": "Refresh pending sources",
         "Personalizar": "Personalize",
         "Guardar o quitar de guardados": "Save or remove a story",
+        "Marcar como leída o sin leer": "Mark read or unread",
         "Votar útil o irrelevante": "Vote useful or irrelevant",
         "Deshacer el último guardado o voto": "Undo the last save or vote",
         "En lectura, marcar como poco clara o deshacer": "While reading, mark a story as unclear or undo the mark",

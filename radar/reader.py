@@ -8,9 +8,11 @@ import unicodedata
 from datetime import timedelta
 
 from .archive import stamp
-from .core import clean, fold
+from .conditions import conditions, prior_passages, revision_note
+from .core import canonical_url, clean, fold
 from .i18n import english, tr
 from .i18n import label as translated
+from .releases import planned
 from .sync import coverage, health_lines, local_time
 
 KIND = {
@@ -127,6 +129,18 @@ def _keys(labels, width, styled):
     )
 
 
+def original_url(card):
+    """Keep the publisher's URL intact, including fragments and repeated parameters."""
+    url = card.decision.primary.url
+    if not url or any(c.isspace() or unicodedata.category(c) in {"Cc", "Cf", "Cs"} for c in url):
+        return ""
+    return url if canonical_url(url) else ""
+
+
+def _link_line(card):
+    return original_url(card) or tr("Enlace no disponible", "Link unavailable")
+
+
 def front(
     cards,
     summaries,
@@ -140,6 +154,7 @@ def front(
     rows=24,
     styled=False,
     recap=(),
+    include_links=False,
 ):
     interactive = cursor is not None
     styled = styled and interactive
@@ -169,7 +184,7 @@ def front(
             tr("Guardado · ", "Saved · ") if card.saved else ""
         )
         if card.code_pending:
-            flags += tr("Código disponible · ", "Code available · ")
+            flags += tr("Código anunciado · ", "Code announced · ")
         elif card.changed:
             flags += tr("Actualizado · ", "Updated · ")
         passage = reading_text(summary) if summary else _focus(d.passage, width - 5)
@@ -206,9 +221,13 @@ def front(
         block = [line]
         if card.key in recap and (not n or cards[n - 1].key not in recap):
             block.insert(0, tr("De la semana", "This week"))
-        block.extend(
-            indent + clip(part, available) for part in _wrap_preview(passage, min(available, 94))
-        )
+        # Linear output has room for both sides of a comparison.
+        width_limit = min(available, 94)
+        if not interactive and summary and (summary.get("keep_scope") or summary.get("quote_only")):
+            parts = textwrap.wrap(passage, width_limit)
+        else:
+            parts = _wrap_preview(passage, width_limit)
+        block.extend(indent + clip(part, available) for part in parts)
         if not interactive and summary and summary.get("semantic"):
             block.extend(
                 indent + t
@@ -223,8 +242,17 @@ def front(
                     indent + clip(t, available)
                     for t in textwrap.wrap(clean(summary[field]), available)
                 )
+        if not interactive and d.status != "withdrawn":
+            if change := revision_note(card):
+                block.extend(indent + t for t in textwrap.wrap(change, available))
+            if condition := conditions(d.primary):
+                heading, quote = condition
+                if quote != passage:
+                    block.extend(indent + t for t in textwrap.wrap(f"{heading} · {quote}", available))
         if not shared:
             block.append(indent + _style(clip(meta, available), "2", styled))
+        if include_links:
+            block.append(indent + _link_line(card))
         blocks.append(block)
     if not cards:
         lines += ["", *textwrap.wrap(empty, max(1, width))]
@@ -309,7 +337,7 @@ def _implication(d):
 
 def reading_text(summary):
     """Keep precise text for evidence and comparisons that rounding could hide."""
-    if summary.get("news"):
+    if summary.get("news") or summary.get("quote_only"):
         return summary["summary"]
     if summary.get("reading"):
         return summary["reading"]
@@ -341,16 +369,39 @@ def detail(card, summary=None, evidence=False):
     d = card.decision
     p = d.primary
     lines = [_label(card), _title(card, summary), ""]
+    change = revision_note(card)
+    if change and not evidence:
+        lines.extend([tr("Qué cambió", "What changed"), change, ""])
+    if not evidence and d.status in ("eligible", "weekly"):
+        from .projects import project_advice
+
+        if hint := project_advice(p):
+            lines.extend([hint, ""])
     if getattr(card, "code_url", ""):
         lines.extend(
             [
-                tr("Los autores anuncian código en ", "Authors announce code in ") + p.version,
+                tr("Enlace al código de los autores", "Code link from authors")
+                + (" · " + clean(p.version) if p.version else ""),
+                tr("Repositorio y reproducción sin verificar", "Repository and reproduction unverified"),
                 card.code_url,
                 "",
             ]
         )
+    elif d.status != "withdrawn" and planned(p):
+        lines.extend([tr("Los autores prevén publicar el código", "Authors plan to release code"), ""])
     if evidence:
-        lines.extend([clean(p.url), clean(p.source + " " + p.version), ""])
+        original = clean(p.text)
+        shown = {clean(lines[1])}
+        scope = (
+            tr("Texto del canal · puede ser un extracto", "Feed text · may be an excerpt")
+            if clean(p.text) and clean(p.text) != clean(p.title)
+            else tr("Solo título · sin texto adicional", "Title only · no additional text")
+        )
+        lines.extend([_link_line(card), clean(p.source + " " + p.version), scope, ""])
+        if change:
+            prior = card.previous
+            lines += [tr("Versión anterior", "Previous version"), clean(prior.title),
+                      clean(prior.url), *prior_passages(prior, p), ""]
         if summary:
             if (
                 summary.get("summary")
@@ -365,6 +416,15 @@ def detail(card, summary=None, evidence=False):
                     "",
                 ]
             for i, text in enumerate(summary["evidence"]):
+                text = clean(text)
+                if not text or text in shown:
+                    continue
+                # News excerpts often repeat the opening of the available feed text.
+                if i and summary.get("news") and original.startswith(text):
+                    text = original
+                    if text in shown:
+                        continue
+                shown.add(text)
                 lines += [
                     (
                         tr("Título", "Title")
@@ -374,7 +434,11 @@ def detail(card, summary=None, evidence=False):
                     + " · "
                     + clean(text)
                 ]
-        lines += ["Original · " + clean(p.title), clean(p.text), ""]
+        if clean(p.title) not in shown:
+            lines.append("Original · " + clean(p.title))
+        if original and original not in shown:
+            lines.append(original)
+        lines.append("")
         for item in (i for i in d.members if i != p):
             lines += [
                 clean(item.source + " " + item.version)
@@ -387,13 +451,14 @@ def detail(card, summary=None, evidence=False):
                 clean(item.url),
             ]
         return lines
-    if card.changed:
+    if card.changed and not change and d.status != "withdrawn":
         lines.append(
             tr(
                 "La fuente cambió. Revisá la versión actual en evidencia.",
                 "The source changed. Check the latest version under evidence.",
             )
         )
+    condition = conditions(p) if d.status != "withdrawn" else None
     if summary and d.status != "withdrawn":
         if summary.get("semantic"):
             lines.extend(
@@ -405,13 +470,18 @@ def detail(card, summary=None, evidence=False):
                     "",
                 ]
             )
-        if summary.get("news"):
-            lines.append(tr("Extracto original", "Original excerpt"))
-        if summary.get("purpose_only"):
-            lines.append(tr("Qué se investigó", "Research question"))
-        elif summary.get("use"):
-            lines.append(tr("Qué encontraron", "What changed"))
-        lines.extend([reading_text(summary), ""])
+        if not condition or condition[1] != reading_text(summary):
+            if summary.get("news") or summary.get("quote_only"):
+                lines.append(tr("Extracto original", "Original excerpt"))
+            if summary.get("purpose_only"):
+                lines.append(tr("Qué se investigó", "Research question"))
+            elif summary.get("use"):
+                lines.append(tr("Qué encontraron", "What changed"))
+            lines.extend([reading_text(summary), ""])
+        if summary.get("limit") and not summary.get("use") and (
+            summary.get("quote_only") or summary.get("news")
+        ):
+            lines.extend([summary["limit"], ""])
         if summary.get("context"):
             lines.extend([tr("Por qué importa", "Why it matters"), summary["context"], ""])
         if summary.get("use"):
@@ -427,8 +497,11 @@ def detail(card, summary=None, evidence=False):
             )
         elif not summary.get("context") and summary.get("extractive"):
             lines.extend([tr("Extracto original", "Original excerpt"), clean(d.passage)])
-    else:
+    elif not condition or condition[1] != clean(d.passage):
         lines.extend([tr("Extracto original", "Original excerpt"), clean(d.passage)])
+    if condition:
+        heading, quote = condition
+        lines.extend([heading, quote])
     lines += [
         "",
         clean(p.source)
@@ -449,7 +522,9 @@ def detail(card, summary=None, evidence=False):
         if not card.reviewed and d.status in ("follow", "reject") and not d.score:
             lines.extend(map(translated, d.reasons))
         else:
-            if not (summary or {}).get("limit") and not any(
+            from .discovery import article
+
+            if not article(d) and not (summary or {}).get("limit") and not any(
                 s.startswith("Límite") for s in d.reasons
             ):
                 lines.append(
@@ -458,7 +533,7 @@ def detail(card, summary=None, evidence=False):
                         "Limit · RADAR found no explicit limitation in the abstract.",
                     )
                 )
-            if not card.reviewed and not (summary or {}).get("context") and _implication(d):
+            if not card.reviewed and not (summary or {}).get("context") and not (summary or {}).get("quote_only") and _implication(d):
                 lines.append(tr("Interpretación · ", "Interpretation · ") + _implication(d))
     return lines
 
@@ -600,7 +675,7 @@ def stats(db, conf, now):
     print(" · ".join(f"{translated(v)} {counts.get(k, 0)}" for k, v in STATUS.items()))
     from .explore import with_week
 
-    today, recap = with_week(db, now, db.listing("today", now), curated=conf.curated)
+    today, recap = with_week(db, now, db.listing("today", now), curated=conf.curated, bilingual=conf.bilingual)
     last = db.last_front(now)
     if last is not None:
         recorded = json.loads(last["cards"])
@@ -727,7 +802,7 @@ def empty_edition(db, conf, now, *, interactive):
         )
     target = "es" if english() else "en"
     with using(target):
-        other, _ = with_week(db, now, db.listing("today", now), curated=conf.curated)
+        other, _ = with_week(db, now, db.listing("today", now), curated=conf.curated, bilingual=conf.bilingual)
     archive = "Tab → 2" if interactive else "radar week"
     if other:
         return tr(
@@ -740,7 +815,9 @@ def empty_edition(db, conf, now, *, interactive):
     )
 
 
-def show(db, conf, mode, now, interactive, offline, demo):
+def show(
+    db, conf, mode, now, interactive, offline, demo, *, links=None, export=None, include_text=False
+):
     if interactive:
         from .terminal import run
 
@@ -750,7 +827,12 @@ def show(db, conf, mode, now, interactive, offline, demo):
     if mode == "today" and (not demo or conf.curated):
         from .explore import with_week
 
-        cards, recap = with_week(db, now, cards, curated=conf.curated)
+        cards, recap = with_week(db, now, cards, curated=conf.curated, bilingual=conf.bilingual)
+    if links == "only":
+        for card in cards:
+            if url := original_url(card):
+                print(url)
+        return 0
     header = (
         tr("RADAR    DEMO · datos ficticios    ", "RADAR    DEMO · fictional data    ")
         + local_time(now)
@@ -768,6 +850,12 @@ def show(db, conf, mode, now, interactive, offline, demo):
             return [db.reading(c.decision) for c in group]
         return [db.summary(c.decision, conf) or db.reading(c.decision) for c in group]
 
+    if export:
+        from .exports import render
+
+        print(render(cards, summaries(cards), mode, demo, recap, export, include_text))
+        return 0
+
     if not cards and mode == "today" and not demo:
         empty = empty_edition(db, conf, now, interactive=False)
     print(
@@ -778,6 +866,7 @@ def show(db, conf, mode, now, interactive, offline, demo):
             shutil.get_terminal_size().columns,
             empty=empty,
             recap=recap,
+            include_links=links == "inline",
         )
     )
     return 0

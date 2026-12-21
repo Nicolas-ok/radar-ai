@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from . import __version__, settings
@@ -21,10 +22,15 @@ HELP = """RADAR · IA, robótica y herramientas de desarrollo
   radar             Abrir la edición de hoy
   radar --ollama    Redacción local opcional para la edición de hoy
   radar --lang es   Elegir idioma (auto, es, en)
+  radar --format json|markdown   Exportar la selección
+  radar --include-text           Incluir texto local en la exportación
+  radar --bilingual Incluir originales en español e inglés\n  radar --plain     Leer en texto plano sin controles de terminal
+  radar --links     Una URL por línea o junto a cada nota con --plain
   radar --offline   Consultar solo el archivo local
   radar pilot       Evaluar nuevas fuentes sin modificar Pliego
   radar sync        Actualizar los canales que correspondan
   radar week        Recuperar los últimos siete días
+  radar watch NOMBRE / unwatch NOMBRE / projects    Seguir, quitar o ver proyectos
   radar saved       Ver guardados y avisos de retiro
   radar follow      Revisar los casos en seguimiento
   radar stats       Ver cobertura, descartes y votos
@@ -43,10 +49,15 @@ HELP_EN = """RADAR · AI, robotics and developer tools
 
   radar             Open today's edition
   radar --lang en   Choose a language (auto, es, en)
+  radar --format json|markdown   Export the selection
+  radar --include-text           Include local source text in the export
+  radar --bilingual Include Spanish and English originals\n  radar --plain     Read plain text without terminal controls
+  radar --links     One URL per line or alongside each story with --plain
   radar --offline   Read the local archive only
   radar --ollama    Use optional local drafts for today
   radar sync        Refresh sources that are due
   radar week        Browse the last seven days
+  radar watch NAME / unwatch NAME / projects    Follow, remove or list projects
   radar saved       Read saved stories and withdrawal notices
   radar follow      Review studies on the watchlist
   radar stats       See coverage, exclusions and votes
@@ -99,7 +110,10 @@ def _run(args):
     from .archive import Archive
 
     now = datetime.now(UTC)
-    tty = sys.stdin.isatty() and sys.stdout.isatty()
+    linear = args.plain or args.links or args.format
+    tty = not linear and sys.stdin.isatty() and sys.stdout.isatty()
+    links = ("inline" if args.plain else "only") if args.links else None
+    output = dict(links=links, export=args.format, include_text=args.include_text)
     if args.command == "score":
         from .compare import score
 
@@ -112,17 +126,19 @@ def _run(args):
         from . import demo, reader
 
         with closing(Archive(":memory:")) as db, demo.sample(now) as (items, conf):
+            if args.bilingual:
+                conf = replace(conf, bilingual=True)
             db.ingest(items, now)
-            return reader.show(db, conf, "today", now, tty, True, True)
+            return reader.show(db, conf, "today", now, tty, True, True, **output)
     home = settings.profile()
     if args.command == "pilot":
         from .pilot import run
 
         return run(home, args.offline, _update)
     conf = settings.load(home, feeds.SOURCES)
+    if args.bilingual:
+        conf = replace(conf, bilingual=True)
     if args.ollama:
-        from dataclasses import replace
-
         conf = replace(
             conf,
             mode="redaccion",
@@ -155,7 +171,13 @@ def _run(args):
         ).fetchone():
             db.ingest([], now)
 
-        if args.command == "stats":
+        if args.command in ("watch", "unwatch", "projects"):
+            from .projects import report, watch
+
+            if args.command != "projects":
+                watch(db, args.id, remove=args.command == "unwatch")
+            print(report(db, now))
+        elif args.command == "stats":
             reader.stats(db, conf, now)
         elif args.command == "why":
             reader.why(db, args.id, now)
@@ -180,7 +202,7 @@ def _run(args):
 
                 with serving(conf.port):
                     return reader.show(db, conf, args.command, now, tty, False, False)
-            return reader.show(db, conf, args.command, now, tty, args.offline, False)
+            return reader.show(db, conf, args.command, now, tty, args.offline, False, **output)
     return 0
 
 
@@ -190,7 +212,7 @@ def main():
     pre.add_argument("--lang", choices=("auto", "es", "en"))
     args, _ = pre.parse_known_args()
     try:
-        lang = detect(args.lang, settings.profile())
+        lang = detect(args.lang, settings.config_dir(settings.profile()))
     except (ValueError, OSError) as exc:
         print("RADAR · " + clean(str(exc)), file=sys.stderr)
         return 2
@@ -209,6 +231,11 @@ def _main(pre):
     )
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--ollama", action="store_true")
+    parser.add_argument("--format", choices=("markdown", "json"))
+    parser.add_argument("--include-text", action="store_true")
+    parser.add_argument("--bilingual", action="store_true")
+    parser.add_argument("--plain", action="store_true")
+    parser.add_argument("--links", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("command", nargs="?", default="today")
     parser.add_argument("id", nargs="?")
@@ -217,10 +244,16 @@ def _main(pre):
         print(tr(HELP, HELP_EN))
         return 0
     if (
-        (args.ollama and args.command != "today")
+        (args.include_text and not args.format)
+        or (args.format and (args.plain or args.links))
+        or (
+            (args.plain or args.links or args.format)
+            and (args.ollama or args.command not in ("today", "week", "saved", "follow", "demo"))
+        )
+        or (args.ollama and args.command != "today")
         or args.command
-        not in "today pilot sync week saved follow stats why demo compare score evaluate".split()
-        or (args.command in ("why", "score")) != bool(args.id)
+        not in "today pilot sync week saved follow watch unwatch projects stats why demo compare score evaluate".split()
+        or (args.command in ("why", "score", "watch", "unwatch")) != bool(args.id)
     ):
         print(tr(HELP, HELP_EN), file=sys.stderr)
         return 2

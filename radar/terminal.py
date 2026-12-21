@@ -3,6 +3,7 @@
 import os
 import select
 import shutil
+import subprocess
 import sys
 import termios
 import tty
@@ -11,14 +12,36 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from time import monotonic
 
+from . import projects
 from .archive import BA, local_day
 from .core import fold
 from .edition import SECTIONS, article, cover, page_size
-from .explore import FILTERS, explain, filtered, with_week
+from .explore import FILTERS, explain, filtered, vote_feedback, with_week
+from .exports import story_text
 from .i18n import MONTHS_EN, WEEKDAYS_EN, english, label, tr
 from .live import Refresh
-from .reader import _empty, _title
+from .reader import _empty, _title, original_url
 from .sync import MONTHS, due, edition_status, local_time, source_summary
+
+
+def copy_text(text):
+    """Send plain UTF-8 to the local desktop only on an explicit keystroke."""
+    if sys.platform == "darwin":
+        command = ["/usr/bin/pbcopy"]
+    elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+        command = ["wl-copy"]
+    elif os.environ.get("DISPLAY") and shutil.which("xclip"):
+        command = ["xclip", "-selection", "clipboard"]
+    elif os.environ.get("DISPLAY") and shutil.which("xsel"):
+        command = ["xsel", "--clipboard", "--input"]
+    else:
+        return False
+    try:
+        subprocess.run(command, input=text.encode(), check=True, timeout=2,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 class Paste:
@@ -62,7 +85,7 @@ def keypress(fd, paste=None):
                 break
         if seq == b"200~":
             return (paste or Paste()).consume(fd)
-        return {b"A": "k", b"B": "j", b"C": "n", b"D": "p"}.get(bytes(seq), "")
+        return {b"A": "k", b"B": "j", b"C": "RIGHT", b"D": "LEFT"}.get(bytes(seq), "")
     if first and first[0] >= 194:
         size = 2 if first[0] < 224 else 3 if first[0] < 240 else 4
         while len(first) < size and select.select([fd], [], [], 0.05)[0]:
@@ -85,7 +108,11 @@ class Session:
         self.positions = {}
         self.query = ""
         self.editing = False
+        self.project_edit = ""
+        self.project_name = ""
+        self.project_index = 0
         self.previous_query = ""
+        self.search_rows = None
         self.cards = []
         self.idx = self.offset = self.menu = 0
         self.filter_index = 0
@@ -94,7 +121,11 @@ class Session:
         self.editor = None
         self.semantic_worker = None
         self.message = ""
+        self.compact_message = ""
+        self.previous_front = None if demo else db.previous_front_keys()
         self.until = 0
+        self.front_keys = ()
+        self.front_recap = set()
         self.load()
         self.edition_day = local_day(now)
 
@@ -119,24 +150,34 @@ class Session:
             self.cards = self.db.listing(self.mode, self.now, pin=self.mode == "today" and not self.conf.curated)
         self.recap = set()
         if self.mode == "today" and (not self.demo or self.conf.curated):
-            self.cards, self.recap = with_week(self.db, self.now, self.cards, curated=self.conf.curated)
+            self.cards, self.recap = with_week(self.db, self.now, self.cards, curated=self.conf.curated, bilingual=self.conf.bilingual)
+        if self.mode == "today":
+            self.front_keys = tuple(c.key for c in self.cards)
+            self.front_recap = self.recap
         self.front_pending = self.mode == "today" and not self.demo
         self.all_cards = self.cards
         self.apply_filter()
 
     def apply_filter(self):
-        self.cards = filtered(self.db, self.all_cards, self.filter_index)
+        candidates = self.all_cards
         if self.query.strip():
             needle = fold(self.query.strip())
-
-            def matches(card):
-                item = card.decision.primary
-                b = self.summary(card) or {}
-                return needle in fold(
-                    " ".join((item.title, item.source, b.get("title", ""), b.get("summary", "")))
-                )
-
-            self.cards = [c for c in self.cards if matches(c)]
+            if self.search_rows is None:
+                if self.mode == "today":
+                    front = set(self.front_keys)
+                    candidates = candidates + [
+                        c for c in self.db.listing("history", self.now) if c.key not in front
+                    ]
+                self.search_rows = []
+                for card in candidates:
+                    item = card.decision.primary
+                    b = self.summary(card) or {}
+                    fields = (item.title, item.source, b.get("title", ""), b.get("summary", ""))
+                    self.search_rows.append((card, fold(" ".join(fields))))
+            candidates = [c for c, text in self.search_rows if needle in text]
+        if not self.editing:
+            self.search_rows = None
+        self.cards = filtered(self.db, candidates, self.filter_index)
         key = self.positions.get(self.mode)
         self.idx = next(
             (i for i, c in enumerate(self.cards) if c.key == key),
@@ -146,11 +187,12 @@ class Session:
             self.view = "list"
 
     def remember(self):
-        if self.card:
+        if self.card and (self.mode != "today" or self.card.key in self.front_keys):
             self.positions[self.mode] = self.card.key
 
-    def say(self, message):
+    def say(self, message, compact=""):
         self.message = message
+        self.compact_message = compact
         self.until = monotonic() + 4
 
     def tick(self, manual=False):
@@ -177,6 +219,7 @@ class Session:
                 )
             )
         if changed:
+            self.search_rows = None
             self.remember()
             if self.mode == "today" and (
                 self.edition_day != local_day(now) or self.conf.policy != "base"
@@ -239,6 +282,9 @@ class Session:
         from .edition import page_height, profile
 
         width = max(8, cols - 1)
+        message = self.message
+        if len(message) > width and self.compact_message:
+            message = self.compact_message
         self.size = page_size(rows)
         self.start = self.idx // self.size * self.size
         self.limit = page_height(width, rows)
@@ -350,7 +396,7 @@ class Session:
                     + tr("▏  Enter aplicar  Esc salir", "▏  Enter apply  Esc cancel")
                 )
                 if self.editing
-                else self.message,
+                else message,
                 empty,
                 self.refresh.options.context,
                 self.recap.intersection(c.key for c in self.cards),
@@ -366,36 +412,55 @@ class Session:
                 f"{WEEKDAYS_EN[local.weekday()]} {MONTHS_EN[local.month - 1]} {local.day}, {local.year}"
                 if english()
                 else f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
+                searching=self.mode == "today" and bool(self.query or self.editing),
                 updating=self.refresh.task is not None,
+                watches=projects.patterns(self.db),
+                preferences=self.db.preferences(),
+                first_visit=self.previous_front is None,
+                arrivals={
+                    c.key for c in self.all_cards
+                    if c.key not in self.previous_front and not c.read
+                } if self.previous_front is not None and self.mode == "today" else (),
             )
+        elif self.view == "projects":
+            lines = self.project_lines
         elif self.view == "sources":
             lines = source_summary(self.db, self.conf, self.now, self.refresh.task is not None)
         elif self.view == "why":
             lines = explain(self.db, self.card, _title(self.card, self.summary(self.card)))
         else:
             lines = []
-        note = self.message
+        note = message
+        if self.project_edit and not note:
+            prompt = tr("Seguir", "Follow") if self.project_edit == "+" else tr("Quitar", "Remove")
+            note = f"{prompt} · {self.project_name[-max(1,width-34):]}▏  Enter  Esc"
+        contextual_keys = ""
         if not note and self.conf.on_demand and self.view == "detail" and self.card:
             if self.alternate != self.card.key:
-                note = tr(
+                contextual_keys = tr(
                     "a versión Ollama   e evidencia   b volver   ? ayuda   q salir",
                     "a Ollama draft   e evidence   b back   ? help   q quit",
                 )
             elif self.db.summary(self.card.decision, self.conf):
-                note = tr(
+                contextual_keys = tr(
                     "Ollama · borrador sin verificar   a versión base   e evidencia   b volver",
                     "Ollama · unverified draft   a base version   e evidence   b back",
                 )
             elif self.editor and self.editor.is_alive():
-                note = tr(
+                contextual_keys = tr(
                     "Ollama está redactando…   a Pliego   b volver",
                     "Ollama is writing…   a Pliego   b back",
                 )
             else:
-                note = tr(
+                contextual_keys = tr(
                     "Sin borrador disponible · se muestra la versión base   a volver",
                     "No draft available · showing base version   a back",
                 )
+        project_hint = None
+        if self.view == "detail" and self.card and self.card.decision.status != "withdrawn":
+            name, followed = self.project_choice()
+            if name:
+                project_hint = name, followed
         screen, self.offset = article(
             self.view,
             self.card,
@@ -408,6 +473,8 @@ class Session:
             note,
             self.menu,
             self.mode,
+            project_hint=project_hint,
+            contextual_keys=contextual_keys,
         )
         return screen
 
@@ -416,9 +483,16 @@ class Session:
         self.query = ""
         self.mode, self.view = mode, "list"
         self.filter_index = 0
-        if mode == "today":
-            self.edition_day = local_day(self.now)
         self.idx = self.offset = 0
+        if mode == "today":
+            day = local_day(self.now)
+            # Navigation is not a refresh. Keep the order, but reload local actions.
+            if self.front_keys and self.edition_day == day:
+                self.all_cards = [self.db.get(key) for key in self.front_keys]
+                self.recap = self.front_recap
+                self.apply_filter()
+                return
+            self.edition_day = day
         self.load()
 
     def change(self, k):
@@ -438,16 +512,17 @@ class Session:
                 return
             state = self.db.action(key, {"g": "save", "+": "useful", "-": "irrelevant"}[k])
             self.undo.append((key, state))
-            self.say(
-                {
-                    "g": tr("Quitado de guardados", "Removed from saved")
-                    if state[0]
-                    else tr("Guardado", "Saved"),
-                    "+": tr("Voto útil", "Useful vote"),
-                    "-": tr("Voto irrelevante", "Not relevant"),
-                }[k]
-                + tr(" · d deshacer", " · d undo")
-            )
+            undo = tr(" · d deshacer", " · d undo")
+            if k == "g":
+                note = tr("Quitado de guardados", "Removed from saved") if state[0] else tr(
+                    "Guardado", "Saved"
+                )
+                self.say(note + undo)
+            else:
+                self.say(
+                    vote_feedback(self.db, self.card, k) + undo,
+                    vote_feedback(self.db, self.card, k, compact=True) + undo,
+                )
         if self.mode == "saved":
             self.remember()
             if self.card and self.card.key == key and not self.db.get(key).saved:
@@ -466,11 +541,78 @@ class Session:
                 if c.key == key:
                     group[i] = current
 
+    def project_choice(self):
+        title = self.card.decision.primary.title
+        followed = projects.matches(projects.patterns(self.db), title)
+        names = projects.candidates(title)
+        if not names:
+            return "", False
+        name = names[self.project_index % len(names)]
+        return name, any(fold(name) == fold(existing) for existing in followed)
+
+    def open_projects(self):
+        self.view, self.offset = "projects", 0
+        self.project_lines = projects.report(self.db, self.now, interactive=True).splitlines()
+
+    def show_evidence(self):
+        if self.view != "evidence":
+            self.evidence_origin = self.view, self.offset
+        self.view, self.offset = "evidence", 0
+
+    def open_original(self):
+        if self.demo:
+            self.say(tr(
+                "Fuente ficticia · pulsá e para leer el texto de ejemplo.",
+                "Fictional source · press e to read the sample text.",
+            ))
+            return
+        url = original_url(self.card)
+        if self.offline:
+            note = tr("Sin conexión · consultá el enlace.", "Offline · see the link.")
+        elif not url:
+            note = tr("Enlace no disponible", "Link unavailable")
+        elif not url.startswith("https://"):
+            note = tr("Solo se abren enlaces HTTPS.", "Only HTTPS links can be opened.")
+        else:
+            try:
+                if webbrowser.open(url):
+                    return
+            except (OSError, webbrowser.Error):
+                pass
+            note = tr(
+                "No se pudo abrir el navegador · copiá el enlace.",
+                "Could not open the browser · copy the link.",
+            )
+        self.show_evidence()
+        self.say(note + tr(" · b volver", " · b back"))
+
     def handle(self, k):
         if not k:
             return
+        if k in ("LEFT", "RIGHT"):
+            if self.editing or self.project_edit:
+                return
+            if self.view == "detail" and self.card and self.card.decision.status != "withdrawn":
+                k = "]" if k == "RIGHT" else "["
+            else:
+                k = "n" if k == "RIGHT" else "p"
         self.message = ""
         enter = k in ("\r", "\n")
+        if self.project_edit:
+            if enter:
+                try:
+                    projects.watch(self.db, self.project_name, remove=self.project_edit == "-")
+                except ValueError as error:
+                    self.say(str(error))
+                    return
+                self.open_projects()
+            elif k in ("\x7f", "\b"):
+                self.project_name = self.project_name[:-1]
+            elif len(k) == 1 and k.isprintable() and len(self.project_name) < 80:
+                self.project_name += k
+            if enter or k == "ESC":
+                self.project_edit = ""
+            return
         if self.editing:
             if k == "ESC":
                 self.query = self.previous_query
@@ -485,6 +627,16 @@ class Session:
             self.idx = 0
             self.apply_filter()
             return
+        if k == "m" and self.view == "list" and self.mode != "profile":
+            self.open_projects()
+            return
+        if self.view == "projects":
+            if k in ("b", "m", "ESC", "\x7f"):
+                self.view, self.offset = "list", 0
+            elif k in ("+", "-"):
+                self.project_edit, self.project_name = k, ""
+            elif k not in "npjk ":
+                return
         if k == "/" and self.view == "list" and self.mode != "profile":
             self.remember()
             self.previous_query = self.query
@@ -492,6 +644,7 @@ class Session:
             return
         back = k in ("b", "\x7f", "ESC")
         if back and self.query and self.view == "list":
+            self.remember()
             self.query = ""
             self.apply_filter()
             return
@@ -527,7 +680,7 @@ class Session:
             else:
                 self.view = "list"
                 self.offset = 0
-                if self.filter_index:
+                if self.filter_index or self.query:
                     self.remember()
                     self.apply_filter()
         elif k == "?":
@@ -561,6 +714,17 @@ class Session:
             self.view, self.offset = "why", 0
         elif k == "r":
             self.tick(True)
+        elif k in ("t", "[", "]") and self.view == "detail" and self.card:
+            if self.card.decision.status == "withdrawn":
+                return
+            if k != "t":
+                self.project_index += 1 if k == "]" else -1
+                self.offset = 0
+                return
+            name, followed = self.project_choice()
+            if name:
+                projects.watch(self.db, name, remove=followed)
+                self.say((tr("Dejaste de seguir ", "Unfollowed ") if followed else tr("Seguís ", "Following ")) + name)
         elif k == "c" and self.view == "detail" and self.card:
             if not self.conf.personalize:
                 self.say(tr("Personalización desactivada", "Personalization disabled"))
@@ -571,6 +735,24 @@ class Session:
             else:
                 self.say(tr("Se quitó la marca de claridad", "Clarity flag removed"))
             self.offset = 0
+        elif k == "y" and self.card and self.view in ("list", "detail", "evidence"):
+            if copy_text(story_text(self.card, self.summary(self.card), self.demo)):
+                self.say(tr("Nota y fuente copiadas", "Story and source copied"))
+            else:
+                self.say(tr("Portapapeles no disponible · e para ver la fuente",
+                            "Clipboard unavailable · e to view source"))
+        elif k == "u" and self.card and self.view in ("list", "detail", "evidence"):
+            key = self.card.key
+            unread = self.card.read and not self.card.code_pending
+            self.db.action(key, "unread" if unread else "read")
+            self.reload_card(key)
+            if (self.filter_index or self.query) and self.view == "list":
+                self.remember()
+                self.apply_filter()
+            self.say(
+                tr("Marcada como sin leer", "Marked unread")
+                if unread else tr("Marcada como leída", "Marked read")
+            )
         elif k in "g+-d":
             self.change(k)
         elif self.card:
@@ -590,30 +772,14 @@ class Session:
                 self.db.action(self.card.key, "read")
                 self.reload_card(self.card.key)
                 self.alternate = None
+                self.project_index = 0
                 self.view, self.offset = "detail", 0
             elif k == "a" and self.conf.on_demand and self.view == "detail":
                 self.toggle_draft()
             elif k == "e":
-                self.evidence_origin = self.view, self.offset
-                self.view = "evidence"
-                self.offset = 0
+                self.show_evidence()
             elif k == "o":
-                if self.demo:
-                    self.say(
-                        tr(
-                            "Fuente ficticia · pulsá e para leer el texto de ejemplo.",
-                            "Fictional source · press e to read the sample text.",
-                        )
-                    )
-                elif self.offline:
-                    self.say(
-                        tr(
-                            "Sin conexión · consultá el enlace en evidencia.",
-                            "Offline · see the link in evidence.",
-                        )
-                    )
-                elif self.card.decision.primary.url.startswith("https://"):
-                    webbrowser.open(self.card.decision.primary.url)
+                self.open_original()
 
 
 def run(db, conf, mode, now, offline, demo):
@@ -638,7 +804,7 @@ def run(db, conf, mode, now, offline, demo):
                 dirty = False
             if select.select([fd], [], [], 0.25)[0]:
                 k = keypress(fd, paste)
-                if (k == "q" and not session.editing) or k in ("\x04", "\x03"):
+                if (k == "q" and not session.editing and not session.project_edit) or k in ("\x04", "\x03"):
                     break
                 session.handle(k)
                 dirty = True

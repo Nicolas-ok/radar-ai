@@ -174,6 +174,27 @@ class History(unittest.TestCase):
         self.db.action(key, "save")
         self.assertNotIn("Desde que guardaste", saved())
 
+    def test_copy_edits_do_not_flag_a_revision(self):
+        from radar.conditions import revision_note
+
+        original = replace(ready_dataset()[0], title="A low-cost delivery robot",
+                           text="The team have tested a low-cost robot in 15 trials.")
+        edited = replace(original, title="A low cost delivery robot",
+                         text="The team has tested a low cost robot in 15 trials.")
+        self.db.ingest([original], NOW)
+        key = self.db.conn.execute("SELECT key FROM works").fetchone()[0]
+        self.db.action(key, "save")
+        self.db.ingest([edited], NOW + timedelta(hours=1))
+        card = self.db.get(key)
+        self.assertEqual(card.decision.primary.text, edited.text)
+        self.assertFalse(card.changed)
+        self.assertFalse(card.revised_since_save)
+        self.assertFalse(revision_note(card))
+        for text in (edited.text.replace("15", "25"), edited.text.replace("tested", "not tested")):
+            revised = replace(edited, text=text)
+            self.assertTrue(revision_note(replace(card, previous=original,
+                                                  decision=replace(card.decision, primary=revised))))
+
     def test_pending_becomes_current(self):
         pending = replace(ready_dataset()[0], published_at=NOW + timedelta(minutes=1))
         self.db.ingest([pending], NOW)

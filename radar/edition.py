@@ -418,11 +418,15 @@ def cover(
                     "Hasta 10 noticias · i por qué se eligieron",
                     "Up to 10 stories · i why they were picked",
                 )
+            elif not updating:
+                notice = tr("Sin novedades por leer desde tu visita anterior.",
+                            "No new unread stories since your last visit.")
             if len(notice) > width - gutter:
                 notice = (
                     tr(f"● Nuevas en portada sin leer · {count}",
                        f"● Unread additions · {count}")
                     if arrivals else tr("Hasta 10 noticias · i criterio", "Up to 10 stories · i criteria")
+                    if first_visit else tr("Sin novedades por leer", "No new unread stories")
                 )
         lines.append(" " * gutter + _style(fit(notice, width - gutter), SECONDARY, styled) if notice else "")
     if searching:

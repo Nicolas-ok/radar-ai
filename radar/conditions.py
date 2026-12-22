@@ -131,6 +131,14 @@ def conflicts(left, right):
     return any(a and b and a != b for a, b in zip(left, right, strict=True))
 
 
+def revision_text(value):
+    """Ignore minor prose edits only when comparing displayed revisions."""
+    value = typography(value)
+    # Preserve links, identifiers, signed numbers and command-line options.
+    value = re.sub(r"(?<![\w./:-])([a-z]+)[‐‑-]([a-z]+)(?![\w./-])", r"\1 \2", value)
+    return re.sub(r"\b(?:has|have)(?= [a-z]+ed\b)", "have", value)
+
+
 def revision_note(card, previous=None):
     previous = previous or getattr(card, "previous", None)
     if not previous or card.decision.status == "withdrawn":
@@ -139,9 +147,9 @@ def revision_note(card, previous=None):
     changes = []
     if previous.version and item.version and previous.version != item.version:
         changes.append(clean(previous.version) + " → " + clean(item.version))
-    if typography(previous.title) != typography(item.title):
+    if revision_text(previous.title) != revision_text(item.title):
         changes.append(tr("cambió el título", "title changed"))
-    if typography(previous.text) != typography(item.text):
+    if revision_text(previous.text) != revision_text(item.text):
         changes.append(tr("cambió el texto del canal", "feed text changed"))
     return " · ".join(changes)
 
@@ -153,7 +161,7 @@ def prior_passages(previous, current):
         return []
     a, b = (re.split(r"(?<=[.!?])\s+", text) for text in (before, after))
     for first, second in zip(a, b, strict=False):
-        if typography(first) != typography(second):
+        if revision_text(first) != revision_text(second):
             return [tr("Antes · ", "Before · ") + first, tr("Ahora · ", "Now · ") + second]
     if len(b) > len(a):
         return [tr("Texto agregado · ", "Added text · ") + b[len(a)]]

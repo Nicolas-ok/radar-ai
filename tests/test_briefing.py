@@ -59,6 +59,21 @@ class Briefing(unittest.TestCase):
         self.assertRegex(frame, rf"{additions[0]:02} *●")
         self.assertEqual(frame.count("●"), 2)  # Legend and one story.
 
+    def test_quiet_return_only_on_unfiltered_home(self):
+        from radar.i18n import using
+
+        with using("en"):
+            ui = Session(self.db, Settings(()), "today", NOW, True, False)
+            notice = "No new unread stories since your last visit"
+            self.assertNotIn(notice, ui.frame(80, 24))
+            ui = Session(self.db, Settings(()), "today", NOW, True, False)
+            self.assertIn(notice, ui.frame(80, 24))
+            ui.handle("/")
+            self.assertNotIn(notice, ui.frame(80, 24))
+            ui.handle("ESC")
+            ui.handle("f")
+            self.assertNotIn(notice, ui.frame(80, 24))
+
     def test_reposts_and_distinct_changes(self):
         title = "Mica adds offline transcription for local meetings"
         self.assertTrue(similar(title, "Show HN: " + title + " — a look behind the scenes"))

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .conditions import typography
+from .conditions import revision_text, typography
 from .core import DAILY_LIMIT, RULE_VERSION, Decision, EvidenceWindow, Item, parse_time, utc
 from .preferences import VERSION, Preferences
 from .releases import announced, new_code
@@ -148,11 +148,11 @@ class Card:
         # Two feeds can typeset the same numbered revision differently.
         if old.version or current.version:
             return bool(old.version and current.version and old.version != current.version)
-        return _revision(old) != _revision(current)
+        return _revision(old, revision_text) != _revision(current, revision_text)
 
 
-def _revision(item):
-    return typography(item.title), typography(item.text), item.version, item.work_id
+def _revision(item, normalize=typography):
+    return normalize(item.title), normalize(item.text), item.version, item.work_id
 
 
 def _same_publication(old, current):
@@ -512,7 +512,7 @@ class Archive:
                 p = d.primary
                 if not old:
                     continue
-                if _revision(old) == _revision(p):
+                if _revision(old, revision_text) == _revision(p, revision_text):
                     equivalent |= (old.title, old.text) != (p.title, p.text)
                     continue
                 if _same_publication(old, p):

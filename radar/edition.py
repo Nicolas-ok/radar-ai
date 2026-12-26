@@ -8,6 +8,7 @@ from .conditions import conditions, revision_note
 from .core import clean, fold
 from .i18n import english, tr
 from .i18n import label as translated
+from .practice import procedure
 from .preferences import topics
 from .projects import advice, change_label, matches
 from .reader import _focus, _label, _style, _title, clip, detail, priority_heading, reading_text
@@ -355,6 +356,7 @@ def cover(
     first_visit=False,
     searching=False,
     tiered=False,
+    top_count=3,
 ):
     # A page is measured once, independently of the selected story.
     margin = max(0, (width - MAX_WIDTH) // 2)
@@ -445,7 +447,7 @@ def cover(
             section = f"This week · {weekly}" if english() else f"De la semana · {weekly}"
 
         if tiered and total:
-            section = priority_heading(start, total)
+            section = priority_heading(start, total, top_count)
         if updating:
             section += tr(" · selección provisional", " · provisional selection")
     if label:
@@ -461,7 +463,7 @@ def cover(
     boundary = next((n for n, c in enumerate(group) if c.key in recap), None)
     split = boundary is not None and weekly != total
     if tiered:
-        boundary = 3 - start
+        boundary = top_count - start
         split = 0 < boundary < len(group)
     columns = width >= 74 and bool(group)
     news = any(b and b.get("news") for b in briefs)
@@ -495,7 +497,10 @@ def cover(
             if panel and n:
                 lines.append("")
             heading(
-                priority_heading(3, total) if tiered else (f"This week · {weekly}" if english() else f"De la semana · {weekly}"), first=n == 0
+                priority_heading(top_count, total, top_count)
+                if tiered
+                else (f"This week · {weekly}" if english() else f"De la semana · {weekly}"),
+                first=n == 0,
             )
         active = n == focus
         prefix = ("›" if active else " ") + f"{n + 1:02}"
@@ -524,7 +529,9 @@ def cover(
             if cells(source) > last_width:
                 source = source.partition(" · ")[0]
             right = metadata_line(
-                tr("Para probar", "Try it") if brief and brief.get("task") else translated(_topic(item)),
+                tr("Para probar", "Try it")
+                if brief and brief.get("task") and procedure(card.decision.passage)
+                else translated(_topic(item)),
                 source if news else translated(_proof(card.decision)),
             )
         if active:

@@ -6,14 +6,14 @@ import re
 from .conditions import qualifiers, result_sentence, title_terms
 from .core import fold
 from .i18n import tr
-from .practice import ai_related, task
+from .practice import ai_related, procedure, promotional, task
 
 RELEASE = "Anuncio del proveedor"
 _ACTION = re.compile(
-    r"\b(?:automate\w*|tools?|cli|local(?:ly)?|coding|desktop|on.device|reus\w+|open.source|workflow\w*|build\w*|run\w*|test\w*|operat\w*|deploy\w*|workbench|preview|delivery|calls?|track\w*|watch\w*|record\w*|monitor\w*|control|compile\w*|reparto|prueba\w*)\b"
+    r"\b(?:automate\w*|tools?|cli|local(?:ly)?|coding|desktop|on.device|reus\w+|open.source|workflow\w*|build\w*|run\w*|test\w*|operat\w*|deploy\w*|workbench|preview|delivery|calls?|track\w*|watch\w*|record\w*|monitor\w*|control|compile\w*|entrega|seguimiento|seguir|reparto|programacion|flujo de trabajo|probar|automatiz\w*|herramientas?|ejecut\w*|constru\w*|controlar|desplegar|prueba\w*)\b"
 )
 _CHANGE = re.compile(
-    r"\b(?:introducing|release[sd]?|releasing|announc\w*|rolls? out|rolling out|launch\w*|adds?|now|new|updated?|available|improv\w*|can|faster|reduce\w*|saves?|without|first|nuev[oa]s?|ahorra\w*)\b"
+    r"\b(?:introducing|release[sd]?|releasing|announc\w*|rolls? out|rolling out|launch\w*|adds?|now|new|updated?|available|improv\w*|can|faster|reduce\w*|saves?|without|first|puede|ahora|permite|mejora|reduce|nuev[oa]s?|ahorra\w*)\b"
 )
 _NOISE = re.compile(
     r"\b(?:acquires|sues|contracted|revenue|facturacion|funding|webinar|sponsored|patrocinado|ofertas?|millionaires|millonarios|contrabando|exportaciones|patents|raises? \$\d+|rumou?rs?|giveaway|hiring|valuation|lawsuit|exploit|zero.day|bypass)\b"
@@ -117,12 +117,42 @@ def lead(item, community=False):
         )
     ]
     if practical:
+        # Lists flattened by RSS often have parentheses instead of sentence stops.
+        checklist = re.search(
+            r"(?:\b(?:The|El|La) [\w -]{1,40} (?:must|should|debe) [^()]{5,100}\([^()]{3,100}\)\s*){2,3}",
+            item.text,
+        )
+        if checklist and len(checklist[0]) <= 480 and procedure(checklist[0]):
+            return checklist[0].strip()
+        useful = [s for s in options if not promotional(s)]
+        options = useful or options
+        for sentence in useful:
+            if re.match(r"^(?:It|This|They|That|Esto|Eso)\b", sentence):
+                continue
+            tail = item.text.partition(sentence)[2]
+            follow = re.match(
+                r" (?:He|She|I|It|This|The|Then|Luego|El|La|Esto) [^.!?]{8,200}[.!?](?= |$)", tail
+            )
+            pair = sentence + follow[0] if follow else ""
+            if (
+                pair
+                and len(pair) <= 380
+                and procedure(pair)
+                and not procedure(sentence)
+                and (follow[0].startswith((" It ", " This ", " Esto ")) or not procedure(follow[0]))
+            ):
+                return pair
+            if procedure(sentence):
+                return sentence
         examples = [
-            s for s in options if re.search(
+            s
+            for s in options
+            if re.search(
                 r"\b(?:live demo|for example|i use|we built|we started|i recorded|how to|"
                 r"before you ask|screenshares?|i find that|construi|he creado|the one catch|"
                 r"checks? (?:what|whether)|automated validation|how (?:she|he|they) replaced|delegate|delega|"
-                r"i spent|how (?:his|her|their) team|helps? (?:me|him|her)|por ejemplo|uso|automatizo)\b", fold(s)
+                r"i spent|how (?:his|her|their) team|helps? (?:me|him|her)|por ejemplo|uso|automatizo)\b",
+                fold(s),
             )
         ]
         if examples:
@@ -132,6 +162,10 @@ def lead(item, community=False):
             quoted = re.match(r' I (?:gave|asked|then) [^“"]{0,120}(?:“[^”]+”|"[^"]+")', tail)
             if quoted and len(example) + quoted.end() <= 380:
                 return example + quoted[0]
+            if sentences.index(example) and re.match(r"^(?:It|This|They|That|Esto|Eso)\b", example):
+                previous = sentences[sentences.index(example) - 1]
+                if previous in useful and len(previous) + len(example) < 380:
+                    return previous + " " + example
             return example
     if not community:
         results = [s for s in options if result_sentence(s)]
@@ -206,7 +240,10 @@ def score(card, age, affinity, points, *, curated=False):
     utility = min(1, len(set(_ACTION.findall(text))) / 2)
     freshness = max(0, 1 - age / 120) if age <= 48 else max(0, 0.45 - (age - 48) / 160)
     impact = 0.5 * bool(_CHANGE.search(text)) + 0.5 * bool(
-        re.search(r"\d+%|\b(?:automation|robot\w*|agents?|tools?|open.source)\b", text)
+        re.search(
+            r"\d+%|\b(?:automation|automatizacion|agentes?|herramientas?|codigo abierto|robot\w*|agents?|tools?|open.source)\b",
+            text,
+        )
     )
     quality = 0.45 if project else 0.8
     if not article(d):
@@ -223,9 +260,13 @@ def score(card, age, affinity, points, *, curated=False):
 
     if curated and item.kind == "news":
         if task(item):
-            # A concrete use case can still be worth trying late in the week.
-            demonstration = bool(re.search(r"\b(?:live demo|paso a paso|step.by.step|demo en vivo)\b", text))
-            return total + 28 + 12 * (1 - freshness) + 12 * demonstration
+            if procedure(d.passage):
+                return total + 28 + 12 * (1 - freshness)
+            return (
+                total - 10
+                if promotional(d.passage)
+                else total + (18 if len(d.passage) >= 65 else 5)
+            )
         if not ai_related(item):
             return total - 25
     return total

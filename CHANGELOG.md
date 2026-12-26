@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5.0
+
+- Essentials now highlights up to three distinct tasks whose excerpts show an action and an outcome or check. The section can be empty. The full edition still has a ten-story limit.
+- Prefer concrete steps and adjacent context over promotional introductions. Local Qwen uses the selected excerpt.
+- Editorial rules 4.10.0 recognize more Spanish action phrases and reduce the ranking advantage of tutorial announcements.
+
 ## 4.4.0
 
 - Prioritize practical AI examples across 35 public channels. Read up to three essentials and seven more picks, with one example per recognized task.

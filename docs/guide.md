@@ -43,7 +43,7 @@ The home view ranks approved research alongside tools, capabilities, application
 
 If a later numbered arXiv abstract announces code with a new GitHub or GitLab repository link, a paper you read can return within the ten slots. Open it to see the link and clear the notice. Reading and Evidence distinguish a planned code release from a repository link supplied by the authors. Plans alone never trigger an alert. RADAR recognizes common English announcements. It does not monitor or verify repositories.
 
-The first three picks are Essentials. Up to seven more appear under Also worth reading. “Try it” identifies practical examples in the source. Ranking needs no model or subscription.
+Up to three distinct examples with an action and an outcome or check appear under Essentials. If none qualify, only Also worth reading appears. The ten-story limit still applies. “Try it” marks procedures detected in the original excerpt. Ranking needs no model or subscription.
 
 ### Local translation
 

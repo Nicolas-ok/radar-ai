@@ -21,7 +21,7 @@ La primera consulta puede tardar unos minutos. Pulsá **s** para revisar los can
 
 RADAR usa castellano si la terminal está en español e inglés en los demás casos. Toma el primer valor no vacío de `LC_ALL`, `LC_MESSAGES` y `LANG`. Para cambiar por una sesión, usá `python -m radar --lang es` o `python -m radar --lang en`. Con `--lang auto` volvés al idioma de la terminal para esa sesión.
 
-Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`. La portada destaca hasta tres notas en **Lo imprescindible** y hasta siete en **También te puede interesar**. «Para probar» identifica ejemplos prácticos de la fuente.
+Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`. La portada admite hasta diez notas. **Lo imprescindible** reúne hasta tres ejemplos de tareas distintas cuyo fragmento muestra una acción y un resultado o una comprobación. Si ninguno cumple, solo aparece **También te puede interesar**. «Para probar» señala los procedimientos detectados en el original.
 
 ### Traducción local
 

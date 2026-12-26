@@ -20,6 +20,7 @@ from .explore import FILTERS, explain, filtered, vote_feedback, with_week
 from .exports import story_text
 from .i18n import MONTHS_EN, WEEKDAYS_EN, english, label, tr
 from .live import Refresh
+from .practice import essentials
 from .reader import _empty, _title, original_url
 from .sync import MONTHS, due, edition_status, local_time, source_summary
 
@@ -427,6 +428,7 @@ class Session:
                 f"{WEEKDAYS_EN[local.weekday()]} {MONTHS_EN[local.month - 1]} {local.day}, {local.year}"
                 if english()
                 else f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
+                top_count=len(essentials(self.cards)) if self.mode == "today" else 0,
                 tiered=self.mode == "today" and self.conf.curated and not (self.query or self.editing or self.filter_index),
                 searching=self.mode == "today" and bool(self.query or self.editing),
                 updating=self.refresh.task is not None,

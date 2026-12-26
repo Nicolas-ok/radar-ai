@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "radar-lector"
-version = "4.4.0"
+version = "4.5.0"
 description = "A personal terminal briefing on AI, robotics and developer tools"
 readme = "README.md"
 keywords = ["terminal", "news", "rss", "robotics", "tui"]

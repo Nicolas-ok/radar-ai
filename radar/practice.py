@@ -13,7 +13,7 @@ _METHOD = re.compile(
     r"before you ask|the most effective|i.ve found|i.ve built|i made|i find that|how .{1,35} (?:uses?|built|replaced)|"
     r"what i learned|experiments? (?:we|they)|screenshares?|construi|desarrolle|he creado|aprendi|"
     r"my workflow|tips|use cases?|live demo|step.by.step|learn how|check its own work|"
-    r"what you.ll learn|tutorial|como (?:usar|uso|utilizo|automatizar)|paso a paso|consejos|casos de uso)\b"
+    r"what you.ll learn|tutorial|uso (?:la )?ia|como (?:usar|uso|utilizo|automatizar)|paso a paso|consejos|casos de uso)\b"
 )
 # Match the task in the source, not the publisher or product.
 _TASKS = (
@@ -36,8 +36,14 @@ _TASKS = (
         "validation",
     ),
     (r"(?<!in.the.)loops?|autonomous|autonomos?", "loops"),
-    (r"small.{0,30}features|early feedback|feedback early|prototyping", "prototype"),
-    (r"check its own work|end.to.end|testing|debugging|tests?|pruebas", "testing"),
+    (
+        r"small.{0,30}features|early feedback|feedback early|prototyping|prototipado|retroalimentacion temprana",
+        "prototype",
+    ),
+    (
+        r"check its own work|end.to.end|testing|debugging|tests?|pruebas|depuracion|probar codigo",
+        "testing",
+    ),
     (r"shared workspace|handoffs?|espacio compartido", "workspace"),
     (r"memory|context|memoria|contexto|instructions|instrucciones", "memory"),
     (r"video|images?|imagenes", "media"),
@@ -53,7 +59,13 @@ def _body(item):
 
 
 def ai_related(item):
-    return bool(_AI.search(fold(item.title) + " " + _body(item)))
+    # A credit for building the product with AI says little about using it.
+    body = re.sub(
+        r"\b(?:built|made|created|construi|cree)\b[^.!?]{0,55}\b(?:with ai|con ia)\b",
+        "",
+        _body(item),
+    )
+    return bool(_AI.search(fold(item.title) + " " + body))
 
 
 def task(item):
@@ -79,3 +91,48 @@ def chapters(text):
         r"\((?:\d{1,2}:)?\d{1,2}:[0-5]\d\) [^()]{3,120}?(?= \((?:\d{1,2}:)?\d{1,2}:[0-5]\d\))",
         text,
     )[:8]
+
+
+_PROMO = re.compile(
+    r"\b(?:watch my|watch the|masterclass|subscribe|sign up|enroll|buy now|use code|"
+    r"upgrade to paid|sponsored|partner with|suscribite|inscribete|mira mi|compra ahora|"
+    r"^try |live demo|demo en vivo|in this issue|in this episode|what you.ll learn|you.ll learn|aprenderas|en este curso)\b"
+)
+
+
+def promotional(text):
+    return bool(_PROMO.search(fold(text)))
+
+
+def procedure(text):
+    """Require an operation and its output or check in the excerpt itself."""
+    s = fold(text)
+    if promotional(text):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:turn(?:s|ed|ing)? .{2,75} into|convert\w* .{2,75} (?:into|en)|"
+            r"(?:sort|group)\w* .{2,70} by (?:priority|deadline|urgency|project)|"
+            r"(?:agrup|clasific)\w* .{2,70} por (?:prioridad|fecha|urgencia|proyecto)|"
+            r"(?:run|execute|ejecut\w*) .{2,220}(?:pass or fail|failed|fall\w*|verific\w*)|"
+            r"(?:recorded|grabe|asked|pedi) .{2,240}(?:then|luego|despues)|"
+            r"(?:build\w*|constru\w*) .{2,110}(?:feedback early|early feedback|retroalimentacion temprana)|"
+            r"(?:compare|compar\w*) .{2,100}(?:flag|marca|identifica)\w*)\b",
+            s,
+        )
+    )
+
+
+def essentials(cards):
+    chosen, groups = set(), set()
+    for card in cards:
+        d = card.decision
+        if d.status == "withdrawn" or not (name := task(d.primary)) or not procedure(d.passage):
+            continue
+        group = "coding" if name in {"testing", "validation", "loops", "prototype"} else name
+        if group not in groups:
+            groups.add(group)
+            chosen.add(card.key)
+            if len(chosen) == 3:
+                break
+    return chosen

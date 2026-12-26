@@ -3,6 +3,7 @@
 from .conditions import body_terms, conflicts
 from .core import DAILY_LIMIT, clean
 from .i18n import english, label, tr
+from .practice import essentials
 from .preferences import topics
 from .sync import local_time
 
@@ -168,7 +169,10 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
         if card.key in tasks:
             shown_tasks.add(tasks[card.key])
         selected.append((card, current))
-    if not curated:
+    if curated:
+        top = essentials(c for c, _ in selected)
+        selected.sort(key=lambda pair: pair[0].key not in top)
+    else:
         selected.sort(key=lambda pair: not pair[1])
     return [c for c, _ in selected], {c.key for c, current in selected if not current}
 

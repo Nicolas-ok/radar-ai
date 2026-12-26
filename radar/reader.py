@@ -12,6 +12,7 @@ from .conditions import conditions, prior_passages, revision_note
 from .core import canonical_url, clean, fold
 from .i18n import english, tr
 from .i18n import label as translated
+from .practice import essentials
 from .releases import planned
 from .sync import coverage, health_lines, local_time
 
@@ -141,10 +142,10 @@ def _link_line(card):
     return original_url(card) or tr("Enlace no disponible", "Link unavailable")
 
 
-def priority_heading(index, total):
-    if index < 3:
-        return tr("Lo imprescindible", "Essentials") + f" · {min(total, 3)}"
-    return tr("También te puede interesar", "Also worth reading") + f" · {total - 3}"
+def priority_heading(index, total, count=3):
+    if index < count:
+        return tr("Lo imprescindible", "Essentials") + f" · {min(total, count)}"
+    return tr("También te puede interesar", "Also worth reading") + f" · {total - count}"
 
 
 def front(
@@ -184,6 +185,7 @@ def front(
         notes.append(tr("Extracto original", "Original excerpt"))
     if notes:
         lines.append(_style(clip(" · ".join(notes), width), "2", styled))
+    count = len(essentials(cards)) if tiered else 0
     blocks = []
     for n, (card, summary) in enumerate(zip(cards, summaries, strict=True)):
         d = card.decision
@@ -228,8 +230,8 @@ def front(
             if author and gap >= 4 and width >= 96:
                 line += " " * gap + _style(author, "2", styled)
         block = [line]
-        if tiered and n in (0, 3):
-            block.insert(0, priority_heading(n, len(cards)))
+        if tiered and n in (0, count):
+            block.insert(0, priority_heading(n, len(cards), count))
         elif not tiered and card.key in recap and (not n or cards[n - 1].key not in recap):
             block.insert(0, tr("De la semana", "This week"))
         # Linear output has room for both sides of a comparison.

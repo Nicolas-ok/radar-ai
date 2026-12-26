@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import NamedTuple
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-RULE_VERSION = "4.9.0"
+RULE_VERSION = "4.10.0"
 DAILY_LIMIT = 10
 
 

@@ -4,7 +4,7 @@
 
 A daily briefing on practical AI workflows, tools and research in your terminal. Up to three practical examples of distinct tasks lead the edition when available. Optional [local translation](docs/guide.md#local-translation) makes English excerpts available in Spanish. RADAR checks 35 public channels and picks **up to 10 stories**. Some mornings you’ll get three. When you reach the last one, you’re done.
 
-![RADAR shows two unread additions, searches for Lovable and follows the project](docs/screenshots/radar-4.3-reddit.gif)
+![RADAR ranks practical AI stories, adjusts topic preferences after a vote and shows the source before saving a story](docs/screenshots/radar-4.5-reddit.gif)
 
 ## Try it
 

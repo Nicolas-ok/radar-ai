@@ -4,7 +4,7 @@
 
 Una selección diaria de usos prácticos de IA, herramientas y novedades en tu terminal. Hasta tres ejemplos prácticos con tareas distintas encabezan la selección cuando hay material suficiente. Podés activar la [traducción local con Qwen](docs/guide.es.md#traducción-local). RADAR consulta 35 canales públicos y elige **hasta 10 noticias**. Algunos días vas a encontrar tres. Cuando llegás a la última, terminaste.
 
-![RADAR muestra dos novedades sin leer, busca una nota sobre Lovable y sigue el proyecto](docs/screenshots/radar-4.3-reddit.gif)
+![RADAR destaca usos de IA, ajusta la prioridad de un tema tras un voto y muestra la fuente antes de guardar una nota](docs/screenshots/radar-4.5-reddit.gif)
 
 ## Probalo sin crear un perfil
 

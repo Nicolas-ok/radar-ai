@@ -43,9 +43,17 @@ The home view ranks approved research alongside tools, capabilities, application
 
 If a later numbered arXiv abstract announces code with a new GitHub or GitLab repository link, a paper you read can return within the ten slots. Open it to see the link and clear the notice. Reading and Evidence distinguish a planned code release from a repository link supplied by the authors. Plans alone never trigger an alert. RADAR recognizes common English announcements. It does not monitor or verify repositories.
 
+The first three picks are Essentials. Up to seven more appear under Also worth reading. “Try it” identifies practical examples in the source. Ranking needs no model or subscription.
+
+### Local translation
+
+With Ollama and `qwen3:4b-instruct` installed locally, set `language = "es"`, `bilingual = true` and `qwen = true` in the existing `[preferences]` section of config.toml. Open `radar` in the default reading mode. English news titles and excerpts appear immediately. A background process translates them and explains the excerpt in one sentence. Qwen can make mistakes. Press `e` for the original. Plain text picks up completed translations on the next run. Offline mode only reads cached results. Set `qwen = false` to disable translations.
+
+English author feeds include How I AI (`how_i_ai`), Peter Yang (`peter_yang`), Ethan Mollick (`mollick`), Matt Pocock (`ai_hero`), Harper Reed (`harper`), Jeff Su (`jeff_su`), Product Talk (`product_talk`), Why Try AI (`why_try_ai`), Aakash Gupta (`aakash`), Addy Osmani (`addy`) and The Product Compass (`product_compass`). Daniel Torres Burriel (`torres`) publishes in Spanish. Set individual keys to `false` under `[sources]` to disable refresh. Dates come from the feed and can include republished articles.
+
 Ranking favors the last 48 hours, unread stories and topics you voted for, with up to two articles per news outlet. If The Robot Report returns HTTP 403, RADAR requests its public RSS copy from Feedly and shows a source notice. Only the public feed URL is sent, never your profile. Disable feeds individually under `[sources]` with `xataka_ai`, `xataka_robots`, `robot_report` or `willison` set to `false`.
 
-RADAR checks 23 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
+RADAR checks 35 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
 
 In Saved, ↻ marks changes since you saved a story. Select it to see the difference. For versioned publications, RADAR flags a different version or a withdrawal. Earlier saves remain available without a retroactive comparison.
 

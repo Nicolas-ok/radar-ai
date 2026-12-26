@@ -274,7 +274,12 @@ def edit(item, info):
         extract.context_window(item, info)
         return extract.guard(item, info)
     lines = _sentences(item.text)
-    result = _example(lines) or _rollout(lines) or _software(title, lines)
+    result = _example(lines)
+    if not result and info.get("task"):
+        # Keep the worked example instead of a later, unrelated product mention.
+        extract.context_window(item, info)
+        return extract.guard(item, info)
+    result = result or _rollout(lines) or _software(title, lines)
     if result:
         head, summary, proof = result
         if len(head) <= 74 and all(s in item.text for s in proof):

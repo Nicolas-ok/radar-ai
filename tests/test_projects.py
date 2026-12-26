@@ -90,6 +90,7 @@ class Projects(unittest.TestCase):
             db.ingest(items, now)
             ui = Session(db, conf, "today", now, True, True)
             ui.styled = False
+            ui.idx = next(i for i, c in enumerate(ui.cards) if c.decision.primary.title.startswith("Copper Bay"))
             ui.handle("\r")
             self.assertIn("[t]  Seguir Copper Bay", ui.frame(100, 32))
             ui.styled = True

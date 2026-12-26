@@ -22,6 +22,7 @@ class VoteFeedback(unittest.TestCase):
 
     def test_demo_vote_and_undo(self):
         ui = self.session()
+        ui.idx = next(i for i, c in enumerate(ui.cards) if c.decision.primary.kind != "news")
         self.assertIn("Hasta 10", ui.frame(80, 24))
         keys = [c.key for c in ui.cards]
         for key, effect in (("+", "Más prioridad"), ("-", "Menos prioridad")):
@@ -43,6 +44,7 @@ class VoteFeedback(unittest.TestCase):
 
     def test_english_and_profile(self):
         ui = self.session("en")
+        ui.idx = next(i for i, c in enumerate(ui.cards) if c.decision.primary.kind != "news")
         ui.handle("+")
         self.assertIn("Higher priority for Robotics", ui.frame(80, 24))
         ui.handle("\t")

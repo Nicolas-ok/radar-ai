@@ -93,8 +93,8 @@ def sample(now):
                 "Robots unload boxes without stopping the belt",
             ),
             tr(
-                "En una prueba de reparto, un brazo mueve las cajas y otro las ordena por destino.",
-                "In a delivery trial, one arm lifts each box while a second sorts it by destination.",
+                "En una prueba de reparto con IA, un brazo mueve las cajas y otro las ordena por destino.",
+                "In an AI delivery trial, one arm lifts each box while a second sorts it by destination.",
             ),
         ),
         (
@@ -104,8 +104,8 @@ def sample(now):
                 "An open-source CLI replays bugs offline",
             ),
             tr(
-                "La CLI de código abierto guarda una prueba local con los pasos que provocaron el error.",
-                "The tool saves a local test with the steps that triggered the error.",
+                "Cómo uso la CLI con IA: guarda una prueba local con los pasos que provocaron el error.",
+                "How I use AI for debugging: the tool saves a local test with the steps that triggered the error.",
             ),
         ),
         (
@@ -123,8 +123,8 @@ def sample(now):
                 "Solar energy map shows which panels need repairs",
             ),
             tr(
-                "Una prueba local de control compara la energía que producen los paneles vecinos para encontrar fallas.",
-                "A local monitoring tool compares nearby panels to flag unexpected drops in output.",
+                "Una prueba local de IA compara la energía que producen los paneles vecinos para encontrar fallas.",
+                "A local AI monitoring tool compares nearby panels to flag unexpected drops in output.",
             ),
         ),
         (
@@ -134,8 +134,8 @@ def sample(now):
                 "A speech recognition tool filters out train noise",
             ),
             tr(
-                "El nuevo asistente separa los anuncios de la estación de una conversación en una prueba local.",
-                "The local tool can separate station announcements from a recorded conversation.",
+                "El nuevo asistente de IA separa los anuncios de la estación de una conversación en una prueba local.",
+                "The local AI tool can separate station announcements from a recorded conversation.",
             ),
         ),
     ]

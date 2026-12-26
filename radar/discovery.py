@@ -6,6 +6,7 @@ import re
 from .conditions import qualifiers, result_sentence, title_terms
 from .core import fold
 from .i18n import tr
+from .practice import ai_related, task
 
 RELEASE = "Anuncio del proveedor"
 _ACTION = re.compile(
@@ -80,7 +81,7 @@ def excerpt(item):
             fold(title + " " + item.text[:370]),
         ):
             return ""
-    elif item.feed not in DIGEST or not title_topics(item):
+    elif item.feed not in DIGEST or not (title_topics(item) or task(item)):
         return ""
     if community and not (
         _ACTION.search(fold(title))
@@ -101,19 +102,37 @@ def lead(item, community=False):
         overlap = len(words & set(re.findall(r"\b\w{5,}\b", fold(sentence))))
         return overlap + bool(_ACTION.search(fold(sentence))) + bool(_CHANGE.search(fold(sentence)))
 
-    sentences = re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚ¿¡])", item.text)
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚ¿¡]|[^\w\s])", item.text)
+    practical = task(item)
     options = [
         s
-        for s in sentences[:10]
+        for s in (sentences if practical else sentences[:10])
         if 48 <= len(s) <= 380
         and s.endswith((".", "!", "?"))
         and not s.endswith(("...", "U.S."))
         and not re.search(
-            r"appeared first on|publicad[oa] primero en|^The post |^La entrada |https?://|^Hi HN|^Subscribe|^Table of contents",
+            r"appeared first on|publicad[oa] primero en|^The post |^La entrada |https?://|^Hi HN|^Subscribe|^Table of contents|^Brought to you|^Find the full episode|^Upgrade to paid|previous post|^Read more|newsletter signup",
             s,
             re.I,
         )
     ]
+    if practical:
+        examples = [
+            s for s in options if re.search(
+                r"\b(?:live demo|for example|i use|we built|we started|i recorded|how to|"
+                r"before you ask|screenshares?|i find that|construi|he creado|the one catch|"
+                r"checks? (?:what|whether)|automated validation|how (?:she|he|they) replaced|delegate|delega|"
+                r"i spent|how (?:his|her|their) team|helps? (?:me|him|her)|por ejemplo|uso|automatizo)\b", fold(s)
+            )
+        ]
+        if examples:
+            example = max(examples, key=lambda s: (len(s) < 300, value(s), len(s) >= 75))
+            # Keep a quoted, multi-sentence instruction intact.
+            tail = item.text.partition(example)[2]
+            quoted = re.match(r' I (?:gave|asked|then) [^“"]{0,120}(?:“[^”]+”|"[^"]+")', tail)
+            if quoted and len(example) + quoted.end() <= 380:
+                return example + quoted[0]
+            return example
     if not community:
         results = [s for s in options if result_sentence(s)]
         if results:
@@ -148,6 +167,8 @@ def brief(d):
     info = dict(
         title=title, headline=title, summary=d.passage, evidence=[item.title, d.passage], news=True
     )
+    if tip := task(item):
+        info["task"] = tip
     if item.feed in COMMUNITY:
         info["limit"] = tr(
             "Publicación de la comunidad. Abrí la discusión para consultar la fuente.",
@@ -174,7 +195,7 @@ def brief(d):
     return info
 
 
-def score(card, age, affinity, points):
+def score(card, age, affinity, points, *, curated=False):
     from .feeds import COMMUNITY
 
     d = card.decision
@@ -196,9 +217,18 @@ def score(card, age, affinity, points):
     if len(item.title) > 85 and article(d):
         utility *= 0.75
     interest = min(1, math.log1p(points) / math.log(501))
-    return (
+    total = (
         30 * relevance + 20 * utility + 20 * freshness + 15 * impact + 10 * quality + 5 * interest
     )
+
+    if curated and item.kind == "news":
+        if task(item):
+            # A concrete use case can still be worth trying late in the week.
+            demonstration = bool(re.search(r"\b(?:live demo|paso a paso|step.by.step|demo en vivo)\b", text))
+            return total + 28 + 12 * (1 - freshness) + 12 * demonstration
+        if not ai_related(item):
+            return total - 25
+    return total
 
 
 def section(d):

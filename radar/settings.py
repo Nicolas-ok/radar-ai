@@ -24,6 +24,18 @@ deepmind = true
 # xataka_ai = true
 # robot_report = true
 # willison = true
+# how_i_ai = true
+# peter_yang = true
+# mollick = true
+# ai_hero = true
+# harper = true
+# jeff_su = true
+# product_talk = true
+# why_try_ai = true
+# aakash = true
+# addy = true
+# product_compass = true
+# torres = true
 # hacker_news = true
 # show_hn = true
 # github_log = true
@@ -35,9 +47,11 @@ deepmind = true
 language = "auto"  # auto, en, es
 personalize = true
 semantic = false
+bilingual = false
+qwen = false
 
 [ollama]
-# Nombre exacto de un modelo instalado localmente. Vacío desactiva Ollama.
+# Nombre exacto de un modelo instalado localmente. Vacío desactiva la redacción opcional.
 model = ""
 port = 11434
 timeout = 10
@@ -71,6 +85,7 @@ class Settings:
     semantic: bool = False
     language: str = "auto"
     bilingual: bool = False
+    qwen: bool = False
 
     @property
     def curated(self):
@@ -127,9 +142,10 @@ def load(home: Path, available) -> Settings:
     preferences = data.get("preferences", {})
     if (
         not isinstance(preferences, dict)
-        or preferences.keys() - {"personalize", "semantic", "language", "bilingual"}
+        or preferences.keys() - {"personalize", "semantic", "language", "bilingual", "qwen"}
         or preferences.get("language", "auto") not in ("en", "es", "auto")
-        or type(preferences.get("bilingual",False)) is not bool
+        or type(preferences.get("bilingual", False)) is not bool
+        or type(preferences.get("qwen", False)) is not bool
         or type(preferences.get("semantic", False)) is not bool
         or type(preferences.get("personalize", True)) is not bool
     ):
@@ -141,7 +157,7 @@ def load(home: Path, available) -> Settings:
         or ollama.keys()
         - (
             Settings.__annotations__.keys()
-            - {"active", "personalize", "on_demand", "semantic", "language", "bilingual"}
+            - {"active", "personalize", "on_demand", "semantic", "language", "bilingual", "qwen"}
         )
         or sources.keys() - set(available)
         or any(type(v) is not bool for v in sources.values())

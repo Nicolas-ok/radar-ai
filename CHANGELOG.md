@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.4.0
+
+- Prioritize practical AI examples across 35 public channels. Read up to three essentials and seven more picks, with one example per recognized task.
+- Optionally translate English news excerpts into Spanish in the background with local Qwen. Press `e` for the original. RADAR adds no prompt templates.
+
 ## 4.3.0
 
 ### A clearer daily edition

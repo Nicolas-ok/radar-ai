@@ -2,7 +2,7 @@
 
 [English](README.md) · [Guía de uso](docs/guide.es.md) · [Versiones](https://github.com/Nicolas-ok/radar-ai/releases)
 
-Una selección diaria de IA, robótica y herramientas de programación en tu terminal. RADAR consulta 23 canales públicos y elige **hasta 10 noticias**. Algunos días vas a encontrar tres. Cuando llegás a la última, terminaste.
+Una selección diaria de usos prácticos de IA, herramientas y novedades en tu terminal. Primero aparecen hasta tres imprescindibles y después hasta siete lecturas más. Podés activar la [traducción local con Qwen](docs/guide.es.md#traducción-local). RADAR consulta 35 canales públicos y elige **hasta 10 noticias**. Algunos días vas a encontrar tres. Cuando llegás a la última, terminaste.
 
 ![RADAR muestra dos novedades sin leer, busca una nota sobre Lovable y sigue el proyecto](docs/screenshots/radar-4.3-reddit.gif)
 

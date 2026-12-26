@@ -49,6 +49,8 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
     edition = [*updates.values(), *(c for c in edition if c.key not in updates)]
     pinned = {c.key for c in edition}
     pool = []
+    tasks = {}
+    shown_tasks = set()
     for card in [*edition, *(c for c in db.listing("week", now) if c.key not in pinned)]:
         d = card.decision
         if d.status == "withdrawn":
@@ -64,6 +66,7 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
         if card.key in updates:
             pool.append((card, float("inf"), None, True))
             continue
+        practical = ""
         if article(d):
             source = SOURCES.get(d.primary.feed)
             original = (source.language if source else "") or "en"
@@ -71,6 +74,7 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
                 continue
             if curated:
                 story = edition_brief(d) or {}
+                practical = story.get("task", "")
                 title = story.get("headline") or story.get("title", "")
                 summary = story.get("summary", "")
                 if not summary or summary.startswith(title.rstrip(".!?")):
@@ -87,7 +91,9 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
                 continue
         age = (now - d.published_at).total_seconds() / 3600
         boost, _ = prefs.adjust(card)
-        score = relevance(card, age, boost, interest.get(d.primary.url, 0))
+        score = relevance(card, age, boost, interest.get(d.primary.url, 0), curated=curated)
+        if practical:
+            tasks[card.key] = practical
         if card.key in pinned:
             score += 3
         if card.vote:
@@ -99,7 +105,7 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
         theme = next(iter(topics(d.primary)), None)
         # Give unfamiliar subjects a chance today, but require stronger
         # evidence of relevance to bring them back later in the week.
-        if curated and not current and not theme and boost <= 0:
+        if curated and not practical and not current and not theme and boost <= 0:
             score -= 10
         pool.append((card, score, theme, current))
 
@@ -145,6 +151,8 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
             if priority(entry)[2] < (50 if current else 55):
                 continue
         item = card.decision.primary
+        if tasks.get(card.key) in shown_tasks:
+            continue
         if article(card.decision):
             terms = body_terms(item.text)
             if counts[item.source] >= 2 or any(
@@ -157,8 +165,11 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
             articles += 1
         themes[theme] += 1
         sections[section(card.decision)] += 1
+        if card.key in tasks:
+            shown_tasks.add(tasks[card.key])
         selected.append((card, current))
-    selected.sort(key=lambda pair: not pair[1])
+    if not curated:
+        selected.sort(key=lambda pair: not pair[1])
     return [c for c, _ in selected], {c.key for c, current in selected if not current}
 
 

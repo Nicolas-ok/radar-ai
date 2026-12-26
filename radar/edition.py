@@ -10,7 +10,7 @@ from .i18n import english, tr
 from .i18n import label as translated
 from .preferences import topics
 from .projects import advice, change_label, matches
-from .reader import _focus, _label, _style, _title, clip, detail, reading_text
+from .reader import _focus, _label, _style, _title, clip, detail, priority_heading, reading_text
 
 # Use the terminal palette and keep selection in reverse video.
 SECONDARY = "39"
@@ -354,6 +354,7 @@ def cover(
     arrivals=(),
     first_visit=False,
     searching=False,
+    tiered=False,
 ):
     # A page is measured once, independently of the selected story.
     margin = max(0, (width - MAX_WIDTH) // 2)
@@ -443,6 +444,8 @@ def cover(
         if weekly and not daily:
             section = f"This week · {weekly}" if english() else f"De la semana · {weekly}"
 
+        if tiered and total:
+            section = priority_heading(start, total)
         if updating:
             section += tr(" · selección provisional", " · provisional selection")
     if label:
@@ -457,6 +460,9 @@ def cover(
         section += tr(" · en revisión", " · under review")
     boundary = next((n for n, c in enumerate(group) if c.key in recap), None)
     split = boundary is not None and weekly != total
+    if tiered:
+        boundary = 3 - start
+        split = 0 < boundary < len(group)
     columns = width >= 74 and bool(group)
     news = any(b and b.get("news") for b in briefs)
     column_style = SECONDARY if news else "2"
@@ -489,7 +495,7 @@ def cover(
             if panel and n:
                 lines.append("")
             heading(
-                (f"This week · {weekly}" if english() else f"De la semana · {weekly}"), first=n == 0
+                priority_heading(3, total) if tiered else (f"This week · {weekly}" if english() else f"De la semana · {weekly}"), first=n == 0
             )
         active = n == focus
         prefix = ("›" if active else " ") + f"{n + 1:02}"
@@ -518,7 +524,8 @@ def cover(
             if cells(source) > last_width:
                 source = source.partition(" · ")[0]
             right = metadata_line(
-                translated(_topic(item)), source if news else translated(_proof(card.decision))
+                tr("Para probar", "Try it") if brief and brief.get("task") else translated(_topic(item)),
+                source if news else translated(_proof(card.decision)),
             )
         if active:
             line = prefix + (mark or " ") + gap + title + right
@@ -543,6 +550,8 @@ def cover(
         text = reading_text(info) or tr("Extracto original · ", "Original excerpt · ") + _focus(
             d.passage
         )
+        if info.get("translated"):
+            text = "Qwen · " + text
         caution = info.get("limit", "")
         if d.status == "withdrawn":
             text = tr(

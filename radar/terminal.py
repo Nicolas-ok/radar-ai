@@ -125,6 +125,8 @@ class Session:
         self.previous_front = None if demo else db.previous_front_keys()
         self.until = 0
         self.front_keys = ()
+        self.translator = None
+        self.translation_keys = ()
         self.front_recap = set()
         self.load()
         self.edition_day = local_day(now)
@@ -154,6 +156,13 @@ class Session:
         if self.mode == "today":
             self.front_keys = tuple(c.key for c in self.cards)
             self.front_recap = self.recap
+            if self.conf.qwen and not (self.demo or self.offline):
+                from .translation import schedule
+
+                keys = tuple((c.key, c.decision.primary.id) for c in self.cards)
+                if keys != self.translation_keys:
+                    self.translation_keys = keys
+                    self.translator = schedule(self.db, self.conf, self.cards)
         self.front_pending = self.mode == "today" and not self.demo
         self.all_cards = self.cards
         self.apply_filter()
@@ -233,6 +242,10 @@ class Session:
             if seconds != self.elapsed:
                 self.elapsed = seconds
                 return True
+        if self.translator is not None:
+            if self.translator.poll() is not None:
+                self.translator = None
+            return True
         return ready or changed or manual or bool(note) or rollover or expired
 
     def prepare_reading(self, group):
@@ -249,6 +262,8 @@ class Session:
             self.semantic_worker.start()
 
     def summary(self, card):
+        if self.view == "evidence" and self.conf.qwen and self.conf.policy == "base":
+            return self.db.reading(card.decision)
         if self.conf.on_demand and (
             self.view not in ("detail", "evidence") or self.alternate != card.key
         ):
@@ -412,6 +427,7 @@ class Session:
                 f"{WEEKDAYS_EN[local.weekday()]} {MONTHS_EN[local.month - 1]} {local.day}, {local.year}"
                 if english()
                 else f"{weekday} {local.day} {MONTHS[local.month - 1]} {local.year}",
+                tiered=self.mode == "today" and self.conf.curated and not (self.query or self.editing or self.filter_index),
                 searching=self.mode == "today" and bool(self.query or self.editing),
                 updating=self.refresh.task is not None,
                 watches=projects.patterns(self.db),

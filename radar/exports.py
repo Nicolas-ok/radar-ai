@@ -37,6 +37,8 @@ def _story(card, brief, recap, include_text):
         "limitation": clean(brief.get("limit") or "") if brief and not withdrawn else "",
         "evidence": "feed_text" if has_body else "title_only",
     }
+    if brief and brief.get("translated") and not withdrawn:
+        record["translation"] = "Qwen"
     if include_text:
         record["source_text"] = text if has_body else None
     return record
@@ -108,7 +110,8 @@ def render(cards, summaries, mode, demo, recap, output, include_text):
             source += " · " + row["published_at"][:10]
         if row["from_week"]:
             source += tr(" · De la semana", " · This week")
-        lines += [source, "", _escape(row["summary"])]
+        prefix = "Qwen · " if row.get("translation") else ""
+        lines += [source, "", prefix + _escape(row["summary"])]
         if row["revision"]:
             lines += [
                 "",

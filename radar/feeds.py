@@ -128,7 +128,58 @@ PILOT = {
 SOURCES.update(PILOT)
 
 _XATAKA = re.compile(r"https://www\.xataka\.com/[\w-]+/[\w-]+/?")
+AUTHORS = {
+    "jeff_su": Source(
+        "Jeff Su", "https://www.jeffsu.org/rss/", 12, "news",
+        re.compile(r"https://www\.jeffsu\.org/[\w-]+/?"), "en",
+    ),
+    "product_talk": Source(
+        "Product Talk", "https://www.producttalk.org/rss/", 12, "news",
+        re.compile(r"https://www\.producttalk\.org/[\w-]+/?"), "en",
+    ),
+    "why_try_ai": Source(
+        "Why Try AI", "https://www.whytryai.com/feed", 12, "news",
+        re.compile(r"https://www\.whytryai\.com/p/[\w-]+/?"), "en",
+    ),
+    "aakash": Source(
+        "Aakash Gupta", "https://www.news.aakashg.com/feed", 12, "news",
+        re.compile(r"https://www\.news\.aakashg\.com/p/[\w-]+/?"), "en",
+    ),
+    "addy": Source(
+        "Addy Osmani", "https://addyo.substack.com/feed", 12, "news",
+        re.compile(r"https://addyo\.substack\.com/p/[\w-]+/?"), "en",
+    ),
+    "product_compass": Source(
+        "Product Compass", "https://www.productcompass.pm/feed", 12, "news",
+        re.compile(r"https://www\.productcompass\.pm/p/[\w-]+/?"), "en",
+    ),
+    "torres": Source(
+        "Daniel Torres Burriel", "https://dani.torresburriel.com/feed/", 12, "news",
+        re.compile(r"https://dani\.torresburriel\.com/[\w-]+/?"), "es",
+    ),
+    "how_i_ai": Source(
+        "How I AI", "https://anchor.fm/s/1035b1568/podcast/rss", 6, "news",
+        re.compile(r"https://podcasters\.spotify\.com/pod/show/pen-name/episodes/[\w%-]+/?"), "en",
+    ),
+    "peter_yang": Source(
+        "Peter Yang", "https://creatoreconomy.so/feed", 6, "news",
+        re.compile(r"https://creatoreconomy\.so/p/[\w-]+/?"), "en",
+    ),
+    "mollick": Source(
+        "Ethan Mollick", "https://www.oneusefulthing.org/feed", 6, "news",
+        re.compile(r"https://www\.oneusefulthing\.org/p/[\w-]+/?"), "en",
+    ),
+    "ai_hero": Source(
+        "Matt Pocock", "https://www.aihero.dev/rss.xml", 12, "news",
+        re.compile(r"https://www\.aihero\.dev/[\w/-]+"), "en",
+    ),
+    "harper": Source(
+        "Harper Reed", "https://harper.blog/index.xml", 12, "news",
+        re.compile(r"https://harper\.blog/\d{4}/\d{2}/\d{2}/[\w-]+/?"), "en",
+    ),
+}
 DIGEST = {
+    **AUTHORS,
     "xataka_robots": Source(
         "Xataka", "https://www.xataka.com/tag/robots/rss2.xml", 6, "news", _XATAKA, "es"
     ),
@@ -385,7 +436,7 @@ def _entry(source: Source, key: str, node: ET.Element) -> tuple[Item, bool]:
         short = _field(node, "description", "summary")
         # Prefer a full body when it continues the same lead.
         lead = short.split(" The post ")[0].strip()
-        if not (lead and text.startswith(lead) and len(text) > len(short)):
+        if key not in AUTHORS and not (lead and text.startswith(lead) and len(text) > len(short)):
             text = short or text
         if text.startswith(title):
             text = text[len(title) :].strip()

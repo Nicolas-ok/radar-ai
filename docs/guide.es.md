@@ -21,7 +21,20 @@ La primera consulta puede tardar unos minutos. Pulsá **s** para revisar los can
 
 RADAR usa castellano si la terminal está en español e inglés en los demás casos. Toma el primer valor no vacío de `LC_ALL`, `LC_MESSAGES` y `LANG`. Para cambiar por una sesión, usá `python -m radar --lang es` o `python -m radar --lang en`. Con `--lang auto` volvés al idioma de la terminal para esa sesión.
 
-Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`. Los extractos conservan el idioma de la fuente. Se mantienen los filtros y el límite de diez noticias.
+Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`. La portada destaca hasta tres notas en **Lo imprescindible** y hasta siete en **También te puede interesar**. «Para probar» identifica ejemplos prácticos de la fuente.
+
+### Traducción local
+
+Con Ollama y `qwen3:4b-instruct` instalados localmente, ajustá estas opciones en la sección existente de config.toml.
+
+```toml
+[preferences]
+language = "es"
+bilingual = true
+qwen = true
+```
+
+Abrí `radar` con la configuración de lectura base. Mientras leés, Qwen traduce títulos y extractos de noticias en inglés y explica la idea en una frase. Las traducciones quedan guardadas en tu equipo y pueden tener errores. Pulsá `e` para ver el original. Si el modelo falla, seguís viendo la fuente. En texto plano las traducciones aparecen al volver a abrir. Con `--offline` solo se usan las ya guardadas. Para desactivarlas, usá `qwen = false`.
 
 Para guardar la preferencia, poné `language = "es"`, `"en"` o `"auto"` en la sección `[preferences]` del archivo `config.toml` de tu perfil (ver [Tu archivo](#tu-archivo)). La opción de la terminal tiene prioridad sobre `RADAR_LANG` y esta variable sobre el archivo. Se conservan votos, guardados, lecturas y citas originales. No hace falta un servicio de traducción.
 

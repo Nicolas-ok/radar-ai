@@ -141,6 +141,12 @@ def _link_line(card):
     return original_url(card) or tr("Enlace no disponible", "Link unavailable")
 
 
+def priority_heading(index, total):
+    if index < 3:
+        return tr("Lo imprescindible", "Essentials") + f" · {min(total, 3)}"
+    return tr("También te puede interesar", "Also worth reading") + f" · {total - 3}"
+
+
 def front(
     cards,
     summaries,
@@ -154,6 +160,7 @@ def front(
     rows=24,
     styled=False,
     recap=(),
+    tiered=False,
     include_links=False,
 ):
     interactive = cursor is not None
@@ -189,6 +196,8 @@ def front(
             flags += tr("Actualizado · ", "Updated · ")
         passage = reading_text(summary) if summary else _focus(d.passage, width - 5)
         passage = clean(re.sub(r"https?://\S+", "…", passage))
+        if summary and summary.get("translated"):
+            passage = "Qwen · " + passage
         if not raw and not summary:
             passage = tr("Extracto original · ", "Original excerpt · ") + passage
         if d.status == "withdrawn":
@@ -219,15 +228,19 @@ def front(
             if author and gap >= 4 and width >= 96:
                 line += " " * gap + _style(author, "2", styled)
         block = [line]
-        if card.key in recap and (not n or cards[n - 1].key not in recap):
+        if tiered and n in (0, 3):
+            block.insert(0, priority_heading(n, len(cards)))
+        elif not tiered and card.key in recap and (not n or cards[n - 1].key not in recap):
             block.insert(0, tr("De la semana", "This week"))
         # Linear output has room for both sides of a comparison.
         width_limit = min(available, 94)
-        if not interactive and summary and (summary.get("keep_scope") or summary.get("quote_only")):
+        if not interactive and summary and (summary.get("keep_scope") or summary.get("quote_only") or summary.get("task")):
             parts = textwrap.wrap(passage, width_limit)
         else:
             parts = _wrap_preview(passage, width_limit)
         block.extend(indent + clip(part, available) for part in parts)
+        if summary and summary.get("translated"):
+            block.extend(indent + t for t in textwrap.wrap(summary["context"], available))
         if not interactive and summary and summary.get("semantic"):
             block.extend(
                 indent + t
@@ -472,7 +485,7 @@ def detail(card, summary=None, evidence=False):
             )
         if not condition or condition[1] != reading_text(summary):
             if summary.get("news") or summary.get("quote_only"):
-                lines.append(tr("Extracto original", "Original excerpt"))
+                lines.append("Traducción local de Qwen · sin verificar" if summary.get("translated") else tr("Extracto original", "Original excerpt"))
             if summary.get("purpose_only"):
                 lines.append(tr("Qué se investigó", "Research question"))
             elif summary.get("use"):
@@ -482,6 +495,11 @@ def detail(card, summary=None, evidence=False):
             summary.get("quote_only") or summary.get("news")
         ):
             lines.extend([summary["limit"], ""])
+        if summary.get("task"):
+            from .practice import chapters
+
+            if marks := chapters(p.text):
+                lines.extend([tr("Capítulos de la fuente", "Source chapters"), *marks, ""])
         if summary.get("context"):
             lines.extend([tr("Por qué importa", "Why it matters"), summary["context"], ""])
         if summary.get("use"):
@@ -828,6 +846,10 @@ def show(
         from .explore import with_week
 
         cards, recap = with_week(db, now, cards, curated=conf.curated, bilingual=conf.bilingual)
+    if mode == "today" and not (offline or demo or export or links == "only") and conf.qwen:
+        from .translation import schedule
+
+        schedule(db, conf, cards)
     if links == "only":
         for card in cards:
             if url := original_url(card):
@@ -866,6 +888,7 @@ def show(
             shutil.get_terminal_size().columns,
             empty=empty,
             recap=recap,
+            tiered=mode == "today" and conf.curated,
             include_links=links == "inline",
         )
     )

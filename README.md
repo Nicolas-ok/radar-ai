@@ -2,7 +2,7 @@
 
 [Español](README.es.md) · [User guide](docs/guide.md) · [Releases](https://github.com/Nicolas-ok/radar-ai/releases)
 
-A daily briefing on AI, robotics and developer tools in your terminal. RADAR checks 23 public channels and picks **up to 10 stories**. Some mornings you’ll get three. When you reach the last one, you’re done.
+A daily briefing on practical AI workflows, tools and research in your terminal. Start with up to three essentials, then browse up to seven more picks. Optional [local translation](docs/guide.md#local-translation) makes English excerpts available in Spanish. RADAR checks 35 public channels and picks **up to 10 stories**. Some mornings you’ll get three. When you reach the last one, you’re done.
 
 ![RADAR shows two unread additions, searches for Lovable and follows the project](docs/screenshots/radar-4.3-reddit.gif)
 

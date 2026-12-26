@@ -840,6 +840,12 @@ class Archive:
         return info
 
     def summary(self, d, conf):
+        if conf.qwen and conf.policy == "base":
+            from .i18n import english
+            from .translation import cached
+
+            if not english() and (result := cached(self, d)):
+                return {**(self.reading(d) or {}), **result}
         if conf.policy == "base" or d.status == "withdrawn":
             return None
         from .inference import DRAFT, identity

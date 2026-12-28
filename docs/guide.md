@@ -25,7 +25,15 @@ Run `radar --lang en --bilingual` to include Spanish and English originals while
 
 To save a preference, set `language = "en"`, `"es"` or `"auto"` under `[preferences]` in your [profile’s config.toml](#scope-and-privacy). The command line overrides `RADAR_LANG`, which overrides the file. The interface and curated picks follow your language. Original titles and evidence keep their source language. Both languages share the same votes, saved stories and reading history. No translation service is required.
 
+### Local translation
+
+With Ollama and `qwen3:4b-instruct` installed locally, set `language = "es"`, `bilingual = true` and `qwen = true` in the existing `[preferences]` section of config.toml. Open `radar` in the default reading mode. English news titles and excerpts appear immediately. A background process translates them and explains the excerpt in one sentence. Qwen can make mistakes. Press `e` for the original. Plain text picks up completed translations on the next run. Offline mode only reads cached results. Set `qwen = false` to disable translations.
+
 ## How stories earn a place
+
+RADAR checks 35 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
+
+Up to three distinct examples with an action and an outcome or check appear under Essentials. If none qualify, only Also worth reading appears. The ten-story limit still applies. “Try it” marks procedures detected in the original excerpt. Ranking needs no model or subscription.
 
 Press **+** or **−** to raise or lower the priority of a story’s topics. Each vote is shared across recognized topics. The source keeps its weight. Affinity changes when you vote and applies to the next selection, which can happen today. Already assigned slots stay in place. If personalization is off or no topic is recognized, RADAR records the vote without adjusting affinity. Press **i** to inspect topics and editorial criteria or **d** to undo the last vote or save.
 
@@ -33,27 +41,19 @@ RADAR can leave space empty. A number without a clear application or a community
 
 English excerpts can include a neighboring sentence to explain what changed, quantify a result or preserve a caveat. The [editorial experiment](research/editorial-english.md) documents the limits of this approach. Press `e` to compare a story with the source text.
 
+The home view ranks approved research alongside tools, capabilities, applications and discoveries. Initial weights are personal affinity (30), practical use (20), recency (20), estimated impact (15), evidence or source type (10) and community interest (5). RADAR then favors excerpts that describe a procedure over those that advertise a tutorial. These weights are heuristics. A separate pass considers prior reading, votes, repeated topics, publishers and overlapping titles. By default, the front page selects news in the chosen language using feed metadata. Use `--bilingual` to include both languages. Research summaries follow the interface language. The weekly archive keeps original articles in both languages. An announcement or a community post is not evidence that RADAR tested a product.
+
 ### Sources
 
 Hacker News and Show HN (through Algolia), GitHub Changelog, Hugging Face, NVIDIA Developer and TechCrunch AI join the existing feeds. Disable individual channels under `[sources]` using `hacker_news`, `show_hn`, `github_log`, `hugging_face`, `nvidia_dev` or `tech_ai` set to `false`. Community links open the discussion. RADAR does not fetch sites submitted by users.
-
-The home view ranks approved research alongside tools, capabilities, applications and discoveries. Initial weights are personal affinity (30), practical use (20), recency (20), estimated impact (15), evidence or source type (10) and community interest (5). These are local heuristics, not quality measurements. A separate pass considers prior reading, votes, repeated topics, publishers and overlapping titles. The front page selects news in the chosen language using feed metadata. Research summaries follow the interface language. The weekly archive keeps original articles in both languages. An announcement or a community post is not evidence that RADAR tested a product.
-
-### Updates
-
-If a later numbered arXiv abstract announces code with a new GitHub or GitLab repository link, a paper you read can return within the ten slots. Open it to see the link and clear the notice. Reading and Evidence distinguish a planned code release from a repository link supplied by the authors. Plans alone never trigger an alert. RADAR recognizes common English announcements. It does not monitor or verify repositories.
-
-Up to three distinct examples with an action and an outcome or check appear under Essentials. If none qualify, only Also worth reading appears. The ten-story limit still applies. “Try it” marks procedures detected in the original excerpt. Ranking needs no model or subscription.
-
-### Local translation
-
-With Ollama and `qwen3:4b-instruct` installed locally, set `language = "es"`, `bilingual = true` and `qwen = true` in the existing `[preferences]` section of config.toml. Open `radar` in the default reading mode. English news titles and excerpts appear immediately. A background process translates them and explains the excerpt in one sentence. Qwen can make mistakes. Press `e` for the original. Plain text picks up completed translations on the next run. Offline mode only reads cached results. Set `qwen = false` to disable translations.
 
 English author feeds include How I AI (`how_i_ai`), Peter Yang (`peter_yang`), Ethan Mollick (`mollick`), Matt Pocock (`ai_hero`), Harper Reed (`harper`), Jeff Su (`jeff_su`), Product Talk (`product_talk`), Why Try AI (`why_try_ai`), Aakash Gupta (`aakash`), Addy Osmani (`addy`) and The Product Compass (`product_compass`). Daniel Torres Burriel (`torres`) publishes in Spanish. Set individual keys to `false` under `[sources]` to disable refresh. Dates come from the feed and can include republished articles.
 
 Ranking favors the last 48 hours, unread stories and topics you voted for, with up to two articles per news outlet. If The Robot Report returns HTTP 403, RADAR requests its public RSS copy from Feedly and shows a source notice. Only the public feed URL is sent, never your profile. Disable feeds individually under `[sources]` with `xataka_ai`, `xataka_robots`, `robot_report` or `willison` set to `false`.
 
-RADAR checks 35 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
+### Updates
+
+If a later numbered arXiv abstract announces code with a new GitHub or GitLab repository link, a paper you read can return within the ten slots. Open it to see the link and clear the notice. Reading and Evidence distinguish a planned code release from a repository link supplied by the authors. Plans alone never trigger an alert. RADAR recognizes common English announcements. It does not monitor or verify repositories.
 
 In Saved, ↻ marks changes since you saved a story. Select it to see the difference. For versioned publications, RADAR flags a different version or a withdrawal. Earlier saves remain available without a retroactive comparison.
 

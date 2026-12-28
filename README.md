@@ -2,7 +2,11 @@
 
 [Español](README.es.md) · [User guide](docs/guide.md) · [Releases](https://github.com/Nicolas-ok/radar-ai/releases)
 
-A daily briefing on practical AI workflows, tools and research in your terminal. Up to three practical examples of distinct tasks lead the edition when available. Optional [local translation](docs/guide.md#local-translation) makes English excerpts available in Spanish. RADAR checks 35 public channels and picks **up to 10 stories**. Some mornings you’ll get three. When you reach the last one, you’re done.
+**Keep up with AI without getting lost in the feed.**
+
+See how people use AI at work, discover tools to try and catch up on research. RADAR checks 35 public sources and picks **up to 10 stories a day** for your terminal. Some days you’ll get three.
+
+Ranking runs locally. No account or API key required. [Spanish translation with Qwen](docs/guide.md#local-translation) is optional.
 
 ![RADAR ranks practical AI stories, adjusts topic preferences after a vote and shows the source before saving a story](docs/screenshots/radar-4.5-reddit.gif)
 

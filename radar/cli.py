@@ -17,7 +17,7 @@ from . import __version__, settings
 from .core import RULE_VERSION, clean
 from .i18n import detect, notice, tr, using
 
-HELP = """RADAR · IA, robótica y herramientas de desarrollo
+HELP = """RADAR · Usos prácticos de IA, herramientas e investigación en tu terminal
 
   radar             Abrir la edición de hoy
   radar --ollama    Redacción local opcional para la edición de hoy
@@ -27,7 +27,7 @@ HELP = """RADAR · IA, robótica y herramientas de desarrollo
   radar --bilingual Incluir originales en español e inglés\n  radar --plain     Leer en texto plano sin controles de terminal
   radar --links     Una URL por línea o junto a cada nota con --plain
   radar --offline   Consultar solo el archivo local
-  radar pilot       Evaluar nuevas fuentes sin modificar Pliego
+  radar pilot       Evaluar nuevas fuentes en un perfil aparte
   radar sync        Actualizar los canales que correspondan
   radar week        Recuperar los últimos siete días
   radar watch NOMBRE / unwatch NOMBRE / projects    Seguir, quitar o ver proyectos
@@ -45,7 +45,7 @@ Tab abre el índice y las preferencias. Usá n/p para cambiar de página y 1–9
 Las consultas sin terminal no consumen lugares ni marcan lecturas."""
 
 
-HELP_EN = """RADAR · AI, robotics and developer tools
+HELP_EN = """RADAR · A daily terminal briefing on practical AI workflows, tools and research
 
   radar             Open today's edition
   radar --lang en   Choose a language (auto, es, en)

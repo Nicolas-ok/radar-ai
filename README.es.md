@@ -2,7 +2,11 @@
 
 [English](README.md) · [Guía de uso](docs/guide.es.md) · [Versiones](https://github.com/Nicolas-ok/radar-ai/releases)
 
-Una selección diaria de usos prácticos de IA, herramientas y novedades en tu terminal. Hasta tres ejemplos prácticos con tareas distintas encabezan la selección cuando hay material suficiente. Podés activar la [traducción local con Qwen](docs/guide.es.md#traducción-local). RADAR consulta 35 canales públicos y elige **hasta 10 noticias**. Algunos días vas a encontrar tres. Cuando llegás a la última, terminaste.
+**Ponete al día con la IA sin perderte en el feed.**
+
+Descubrí cómo usa la gente la IA en el trabajo, qué herramientas vale la pena probar y qué investigaciones seguir. RADAR consulta 35 fuentes públicas y elige **hasta 10 noticias por día** para leer en tu terminal. Algunos días vas a encontrar tres.
+
+La selección se hace en tu equipo, sin cuentas ni claves de API. Podés activar la [traducción al castellano con Qwen](docs/guide.es.md#traducción-local).
 
 ![RADAR destaca usos de IA, ajusta la prioridad de un tema tras un voto y muestra la fuente antes de guardar una nota](docs/screenshots/radar-4.5-reddit.gif)
 
@@ -50,4 +54,4 @@ radar --offline --format json  # Exportá la selección actual
 
 RADAR conserva tus votos, tu historial de lectura y tus notas guardadas en una base SQLite local. Las fuentes públicas reciben consultas cuando actualizás la edición. El lector predeterminado funciona sin cuenta, clave de API ni modelo de lenguaje.
 
-[Configuración](docs/guide.es.md) · [Criterios editoriales](docs/guide.es.md#revisiones-y-condiciones-de-prueba) · [Perfil y respaldo](docs/guide.es.md#tu-archivo) · [Cambios](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [AGPL-3.0](LICENSE)
+[Configuración](docs/guide.es.md) · [Criterios editoriales](docs/guide.es.md#criterios-editoriales) · [Perfil y respaldo](docs/guide.es.md#tu-archivo) · [Cambios](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [AGPL-3.0](LICENSE)

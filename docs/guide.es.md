@@ -21,7 +21,9 @@ La primera consulta puede tardar unos minutos. Pulsá **s** para revisar los can
 
 RADAR usa castellano si la terminal está en español e inglés en los demás casos. Toma el primer valor no vacío de `LC_ALL`, `LC_MESSAGES` y `LANG`. Para cambiar por una sesión, usá `python -m radar --lang es` o `python -m radar --lang en`. Con `--lang auto` volvés al idioma de la terminal para esa sesión.
 
-Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`. La portada admite hasta diez notas. **Lo imprescindible** reúne hasta tres ejemplos de tareas distintas cuyo fragmento muestra una acción y un resultado o una comprobación. Si ninguno cumple, solo aparece **También te puede interesar**. «Para probar» señala los procedimientos detectados en el original.
+Para incluir originales de ambos idiomas sin cambiar la interfaz, usá `radar --lang es --bilingual`. Podés guardar `bilingual = true` en `[preferences]`.
+
+Para guardar la preferencia, poné `language = "es"`, `"en"` o `"auto"` en la sección `[preferences]` del archivo `config.toml` de tu perfil (ver [Tu archivo](#tu-archivo)). La opción de la terminal tiene prioridad sobre `RADAR_LANG` y esta variable sobre el archivo. Se conservan votos, guardados, lecturas y citas originales. No hace falta un servicio de traducción.
 
 ### Traducción local
 
@@ -36,7 +38,21 @@ qwen = true
 
 Abrí `radar` con la configuración de lectura base. Mientras leés, Qwen traduce títulos y extractos de noticias en inglés y explica la idea en una frase. Las traducciones quedan guardadas en tu equipo y pueden tener errores. Pulsá `e` para ver el original. Si el modelo falla, seguís viendo la fuente. En texto plano las traducciones aparecen al volver a abrir. Con `--offline` solo se usan las ya guardadas. Para desactivarlas, usá `qwen = false`.
 
-Para guardar la preferencia, poné `language = "es"`, `"en"` o `"auto"` en la sección `[preferences]` del archivo `config.toml` de tu perfil (ver [Tu archivo](#tu-archivo)). La opción de la terminal tiene prioridad sobre `RADAR_LANG` y esta variable sobre el archivo. Se conservan votos, guardados, lecturas y citas originales. No hace falta un servicio de traducción.
+## Criterios editoriales
+
+RADAR consulta 35 canales públicos y agrupa las publicaciones sobre un mismo trabajo. Para la portada combina novedades del día con notas de los últimos siete días. El día editorial sigue la hora de Buenos Aires.
+
+La portada admite hasta diez notas. **Lo imprescindible** reúne hasta tres ejemplos de tareas distintas cuyo fragmento muestra una acción y un resultado o una comprobación. Si ninguno cumple, solo aparece **También te puede interesar**. «Para probar» señala los procedimientos detectados en el original.
+
+La selección favorece las últimas 48 horas, las notas sin leer y los temas que votaste. Un procedimiento concreto tiene ventaja sobre el anuncio de un tutorial. RADAR limita la repetición de temas y títulos y muestra hasta dos artículos por medio. La edición puede quedar vacía.
+
+Con **+** o **−** subís o bajás la prioridad de los temas de una noticia. El voto se reparte entre los temas reconocidos y la fuente mantiene su peso. La afinidad cambia al votar y se usa en la próxima selección, que puede ocurrir hoy. Los lugares ya fijados se conservan. Si RADAR no reconoce el tema o la personalización está desactivada, registra el voto sin ajustar la afinidad. Con **i** consultás los temas y el criterio editorial. Con **d** deshacés el último voto o guardado.
+
+### Fuentes
+
+Entre las fuentes de ejemplos prácticos están How I AI (`how_i_ai`), Peter Yang (`peter_yang`), Ethan Mollick (`mollick`), Matt Pocock (`ai_hero`), Harper Reed (`harper`), Jeff Su (`jeff_su`), Product Talk (`product_talk`), Why Try AI (`why_try_ai`), Aakash Gupta (`aakash`), Addy Osmani (`addy`), The Product Compass (`product_compass`) y Daniel Torres Burriel (`torres`).
+
+Para desactivar un canal, asignale `false` en la sección `[sources]` de `config.toml`. Por ejemplo, `show_hn = false` desactiva Show HN. Los enlaces de Hacker News y Show HN abren la discusión. RADAR no visita los sitios enviados por los usuarios.
 
 ## Portada interactiva
 
@@ -57,8 +73,6 @@ Enter abre la ficha y marca la lectura. Con **u** alternás entre leída y sin l
 5. Mis preferencias
 
 Si una versión posterior numerada de arXiv anuncia código en el resumen con un enlace nuevo a GitHub o GitLab, un paper que leíste puede volver dentro del cupo de diez. Abrilo para ver el enlace y marcar el aviso como visto. La ficha y Evidencia distinguen entre la intención de publicar código y un enlace aportado por los autores. Una promesa por sí sola no genera avisos. RADAR reconoce frases habituales en inglés. No monitorea ni verifica repositorios.
-
-Con **+** o **−** subís o bajás la prioridad de los temas de una noticia. El voto se reparte entre los temas reconocidos y la fuente mantiene su peso. La afinidad cambia al votar y se usa en la próxima selección, que puede ocurrir hoy. Los lugares ya fijados se conservan. Si RADAR no reconoce el tema o la personalización está desactivada, registra el voto sin ajustar la afinidad. Con **i** consultás los temas y el criterio editorial. Con **d** deshacés el último voto o guardado.
 
 En preferencias, `a` alterna los avisos, `r` la actualización automática y `c` el título original en la vista previa amplia. Se guardan en `lector.json` dentro del perfil. En demo son temporales. Los pesos de tus temas reflejan tus votos.
 

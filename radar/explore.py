@@ -140,6 +140,8 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
             # A second older take on a covered topic needs a stronger case.
             if themes[theme] and d.published_at and (now - d.published_at).days >= 3:
                 score -= 6
+        if tasks.get(card.key) in shown_tasks:
+            score -= 4
         score -= 3 * max(0, sections[section(d)] - 2)
         return (d.status == "withdrawn", card.code_pending or not card.read, score)
 
@@ -152,8 +154,6 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
             if priority(entry)[2] < (50 if current else 55):
                 continue
         item = card.decision.primary
-        if tasks.get(card.key) in shown_tasks:
-            continue
         if article(card.decision):
             terms = body_terms(item.text)
             if counts[item.source] >= 2 or any(
@@ -170,7 +170,15 @@ def with_week(db, now, edition, *, curated=False, bilingual=False):
             shown_tasks.add(tasks[card.key])
         selected.append((card, current))
     if curated:
-        top = essentials(c for c, _ in selected)
+        # Prefer unread examples from this week over older or already read ones.
+        examples = sorted(
+            (c for c, _ in selected),
+            key=lambda c: (
+                c.read,
+                (now - c.decision.published_at).days if c.decision.published_at else 7,
+            ),
+        )
+        top = essentials(examples)
         selected.sort(key=lambda pair: pair[0].key not in top)
     else:
         selected.sort(key=lambda pair: not pair[1])

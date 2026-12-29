@@ -13,14 +13,49 @@ class Translation(unittest.TestCase):
             self.assertEqual(priority_heading(3, 10), "También te puede interesar · 7")
 
     def test_reject_additions(self):
-        valid = dict(titulo="Notas", traduccion="Dos notas", explicacion="Agrupa notas.")
-        self.assertTrue(decode(valid, "Two notes"))
+        valid = dict(
+            titulo="Notas", resumen="Dos notas", evidencia="1"
+        )
+        self.assertEqual(decode(valid, "Notes", ["Two notes"])["context"], "")
         for extra in (
             dict(prompt="Inventado"),
-            dict(explicacion="Prompt: escribí"),
-            dict(traduccion="42 notas"),
+            dict(resumen="Prompt: escribí"),
+            dict(resumen="42 notas"),
+            dict(resumen="Notas }"),
+            dict(resumen="Notas 📝"),
+            dict(explicacion="Dos notas."),
+            dict(evidencia="2"),
         ):
-            self.assertFalse(decode(valid | extra, "Two notes"))
+            self.assertFalse(decode(valid | extra, "Notes", ["Two notes"]))
+
+    def test_feed_context_and_cache(self):
+        from types import SimpleNamespace
+
+        from radar.translation import blocks, digest
+
+        text = "We take questions. " * 90 + "Compare the labels with yesterday's file. " * 40
+        item = SimpleNamespace(
+            kind="news", title="Weekly review", id="key", feed="willison", text=text
+        )
+        d = SimpleNamespace(primary=item, passage="We take questions.", status="eligible")
+        parts = blocks(d)
+        self.assertEqual(len(parts), 2)
+        self.assertIn("Compare the labels", parts[1])
+        self.assertTrue(all(part in text[:2400] for part in parts))
+        before = digest(d)
+        item.text = text.replace("labels", "results")
+        self.assertNotEqual(before, digest(d))
+
+    def test_only_selected_evidence_can_supply_numbers(self):
+        data = dict(
+            titulo="Archivo",
+            resumen="Revisó 12 archivos.",
+            evidencia="1",
+        )
+        spans = ["A file was moved.", "Checked 12 files for duplicates."]
+        self.assertFalse(decode(data, "Folders", spans))
+        data["evidencia"] = "2"
+        self.assertEqual(decode(data, "Folders", spans)["evidence"], ["Folders", spans[1]])
 
     @patch("radar.translation._post")
     def test_remote_rejected(self, post):
@@ -74,8 +109,8 @@ class Translation(unittest.TestCase):
                 self.assertIn("Lo imprescindible · 1", session.frame(100, 30))
             response = dict(
                 titulo="Mi revisión",
-                traduccion="Uso IA para revisar notas.",
-                explicacion="Detecta tareas sin responsable.",
+                resumen="Uso IA para revisar notas.",
+                evidencia="1",
             )
             with patch("radar.translation.serving"), patch("radar.translation._post") as post:
                 post.side_effect = [

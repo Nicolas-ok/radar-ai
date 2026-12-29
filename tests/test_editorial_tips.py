@@ -92,3 +92,21 @@ class EditorialTips(unittest.TestCase):
             "I built this compiler with AI. The local tool runs without a server and can compile small apps.",
         )
         self.assertLess(score(sample, 24, 0, 0, curated=True), 50)
+
+    def test_long_practical_articles_can_share_a_category(self):
+        guide = card(
+            "How I use AI agents",
+            "I have written about agents before. 1. Give the assistant a way to run the app and verify the results. 2. Save the steps.",
+            "guide",
+        )
+        tool = card(
+            "How I use AI agents from my browser",
+            "I use AI agents for editing. - You can review a change; - You can publish from your phone; - You can roll back.",
+            "tool",
+        )
+        overview = card(
+            "Use cases for AI agents",
+            "We cover a range of topics. There are three types of assistants: a specialist, a coordinator and a generalist.",
+            "overview",
+        )
+        self.assertEqual(essentials([guide, tool, overview]), {"guide", "tool", "overview"})

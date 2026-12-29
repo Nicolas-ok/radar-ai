@@ -487,7 +487,7 @@ def detail(card, summary=None, evidence=False):
             )
         if not condition or condition[1] != reading_text(summary):
             if summary.get("news") or summary.get("quote_only"):
-                lines.append("Traducción local de Qwen · sin verificar" if summary.get("translated") else tr("Extracto original", "Original excerpt"))
+                lines.append("Resumen local de Qwen · sin verificar" if summary.get("translated") else tr("Extracto original", "Original excerpt"))
             if summary.get("purpose_only"):
                 lines.append(tr("Qué se investigó", "Research question"))
             elif summary.get("use"):

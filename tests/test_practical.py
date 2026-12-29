@@ -66,7 +66,7 @@ class Practical(unittest.TestCase):
         with self.assertRaises(FeedError):
             _parse("peter_yang", data.replace(b"creatoreconomy.so/", b"creatoreconomy.so.invalid/"))
 
-    def test_one_story_per_task_on_front_only(self):
+    def test_distinct_stories_can_share_a_task(self):
         now = datetime.now(UTC)
         db = Archive(":memory:")
         self.addCleanup(db.close)
@@ -98,7 +98,7 @@ class Practical(unittest.TestCase):
         with using("en"):
             self.assertEqual(len(db.listing("week", now)), 2)
             front, _ = with_week(db, now, [], curated=True)
-            self.assertEqual(len(front), 1)
+            self.assertEqual(len(front), 2)
 
     def test_chapters_only_from_source(self):
         from radar.practice import chapters

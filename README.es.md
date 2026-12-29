@@ -6,7 +6,7 @@
 
 Descubrí cómo usa la gente la IA en el trabajo, qué herramientas vale la pena probar y qué investigaciones seguir. RADAR consulta 35 fuentes públicas y elige **hasta 10 noticias por día** para leer en tu terminal. Algunos días vas a encontrar tres.
 
-La selección se hace en tu equipo, sin cuentas ni claves de API. Podés activar la [traducción al castellano con Qwen](docs/guide.es.md#traducción-local).
+La selección se hace en tu equipo, sin cuentas ni claves de API. Podés activar la [lectura en castellano con Qwen](docs/guide.es.md#traducción-local).
 
 ![RADAR destaca usos de IA, ajusta la prioridad de un tema tras un voto y muestra la fuente antes de guardar una nota](docs/screenshots/radar-4.5-reddit.gif)
 

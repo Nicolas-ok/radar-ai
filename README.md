@@ -6,7 +6,7 @@
 
 See how people use AI at work, discover tools to try and catch up on research. RADAR checks 35 public sources and picks **up to 10 stories a day** for your terminal. Some days you’ll get three.
 
-Ranking runs locally. No account or API key required. [Spanish translation with Qwen](docs/guide.md#local-translation) is optional.
+Ranking runs locally. No account or API key required. You can enable [Spanish summaries with Qwen](docs/guide.md#local-translation).
 
 ![RADAR ranks practical AI stories, adjusts topic preferences after a vote and shows the source before saving a story](docs/screenshots/radar-4.5-reddit.gif)
 

@@ -27,13 +27,13 @@ To save a preference, set `language = "en"`, `"es"` or `"auto"` under `[preferen
 
 ### Local translation
 
-With Ollama and `qwen3:4b-instruct` installed locally, set `language = "es"`, `bilingual = true` and `qwen = true` in the existing `[preferences]` section of config.toml. Open `radar` in the default reading mode. English news titles and excerpts appear immediately. A background process translates them and explains the excerpt in one sentence. Qwen can make mistakes. Press `e` for the original. Plain text picks up completed translations on the next run. Offline mode only reads cached results. Set `qwen = false` to disable translations.
+With Ollama and `qwen3:4b-instruct` installed locally, set `language = "es"`, `bilingual = true` and `qwen = true` in the existing `[preferences]` section of config.toml. Open `radar` in the default reading mode. English news titles and excerpts appear immediately. In the background Qwen reads the title and up to 2,400 characters of feed text, picks a source block and summarizes it in Spanish. Press `e` to check the original. RADAR rejects invalid block references, extra numbers and some formatting errors. Qwen can still misinterpret the source. Plain text picks up completed translations on the next run. Offline mode only reads cached results. Set `qwen = false` to disable translations.
 
 ## How stories earn a place
 
 RADAR checks 35 public channels, groups reports about the same work and selects up to ten findings from today and the past week. The first refresh can take a while. Press `s` to inspect source failures and limits. A quiet week can produce a short or empty edition. The editorial day follows Buenos Aires time.
 
-Up to three distinct examples with an action and an outcome or check appear under Essentials. If none qualify, only Also worth reading appears. The ten-story limit still applies. “Try it” marks procedures detected in the original excerpt. Ranking needs no model or subscription.
+Essentials highlights up to three examples, walkthroughs or comparisons, favoring unread and recent stories. A repeated task lowers priority but does not automatically exclude a story. If none qualify, only Also worth reading appears. The ten-story limit still applies. “Try it” marks procedures detected in the original excerpt. Ranking needs no model or subscription.
 
 Press **+** or **−** to raise or lower the priority of a story’s topics. Each vote is shared across recognized topics. The source keeps its weight. Affinity changes when you vote and applies to the next selection, which can happen today. Already assigned slots stay in place. If personalization is off or no topic is recognized, RADAR records the vote without adjusting affinity. Press **i** to inspect topics and editorial criteria or **d** to undo the last vote or save.
 

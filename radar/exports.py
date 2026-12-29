@@ -55,6 +55,8 @@ def story_text(card, brief, demo=False):
             not brief or brief.get("news") or brief.get("quote_only")
         )
         prefix = tr("Extracto original · ", "Original excerpt · ") if excerpt else ""
+        if brief and brief.get("translated"):
+            prefix = "Resumen local de Qwen · "
         lines.extend(["", prefix + row["summary"]])
     condition = row["conditions"]
     for label, value in (

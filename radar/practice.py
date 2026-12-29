@@ -123,14 +123,30 @@ def procedure(text):
     )
 
 
+def _example_group(d):
+    name = task(d.primary)
+    if not name or d.status == "withdrawn":
+        return ""
+    # A short introduction can precede a walkthrough, feature list or comparison.
+    body = _body(d.primary)
+    if re.search(
+        r"\b1[.)] (?:[\w-]+ ){0,15}(?:run|test|verify|check|ejecutar|probar|verificar)\b", body
+    ):
+        return "walkthrough"
+    if body.count(" - ") >= 3 and re.search(r"\b(?:you can|podes|puedes)\b", body):
+        return "capabilities"
+    if re.search(r"\b(?:types|kinds|tipos|formas) (?:of|de) [^:]{3,60}: .{40,}", body):
+        return "comparison"
+    if procedure(d.passage):
+        return "coding" if name in {"testing", "validation", "loops", "prototype"} else name
+    return ""
+
+
 def essentials(cards):
     chosen, groups = set(), set()
     for card in cards:
-        d = card.decision
-        if d.status == "withdrawn" or not (name := task(d.primary)) or not procedure(d.passage):
-            continue
-        group = "coding" if name in {"testing", "validation", "loops", "prototype"} else name
-        if group not in groups:
+        group = _example_group(card.decision)
+        if group and group not in groups:
             groups.add(group)
             chosen.add(card.key)
             if len(chosen) == 3:

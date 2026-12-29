@@ -36,13 +36,13 @@ bilingual = true
 qwen = true
 ```
 
-Abrí `radar` con la configuración de lectura base. Mientras leés, Qwen traduce títulos y extractos de noticias en inglés y explica la idea en una frase. Las traducciones quedan guardadas en tu equipo y pueden tener errores. Pulsá `e` para ver el original. Si el modelo falla, seguís viendo la fuente. En texto plano las traducciones aparecen al volver a abrir. Con `--offline` solo se usan las ya guardadas. Para desactivarlas, usá `qwen = false`.
+Abrí `radar` con la configuración de lectura base. Mientras leés, Qwen recibe el título y hasta 2.400 caracteres del texto de cada noticia en inglés seleccionada. Elige un bloque y resume en castellano qué hizo el autor, cómo y qué resultado obtuvo cuando la fuente lo indica. Pulsá `e` para contrastarlo con el original. RADAR comprueba que el bloque exista y filtra errores de formato y cifras nuevas. Eso no garantiza la fidelidad del resumen. Los resultados se guardan en tu equipo. Si el modelo falla, seguís viendo la fuente. En texto plano las traducciones aparecen al volver a abrir. Con `--offline` solo se usan las ya guardadas. Para desactivarlas, usá `qwen = false`.
 
 ## Criterios editoriales
 
 RADAR consulta 35 canales públicos y agrupa las publicaciones sobre un mismo trabajo. Para la portada combina novedades del día con notas de los últimos siete días. El día editorial sigue la hora de Buenos Aires.
 
-La portada admite hasta diez notas. **Lo imprescindible** reúne hasta tres ejemplos de tareas distintas cuyo fragmento muestra una acción y un resultado o una comprobación. Si ninguno cumple, solo aparece **También te puede interesar**. «Para probar» señala los procedimientos detectados en el original.
+La portada admite hasta diez notas. **Lo imprescindible** destaca hasta tres ejemplos, guías o comparaciones. Tienen prioridad las notas sin leer y recientes. Compartir una categoría reduce la prioridad de otra nota, pero no la excluye automáticamente. Si ninguno cumple, solo aparece **También te puede interesar**. «Para probar» señala los procedimientos detectados en el original.
 
 La selección favorece las últimas 48 horas, las notas sin leer y los temas que votaste. Un procedimiento concreto tiene ventaja sobre el anuncio de un tutorial. RADAR limita la repetición de temas y títulos y muestra hasta dos artículos por medio. La edición puede quedar vacía.
 
